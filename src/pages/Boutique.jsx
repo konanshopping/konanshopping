@@ -247,9 +247,10 @@ const selectedBrand =
 
 
 
-  const [search, setSearch] =
-
-    useState("");
+  // La saisie reste indépendante des résultats : la recherche s'applique
+  // uniquement après validation par le bouton ou la touche Entrée.
+  const [search, setSearch] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
 
 
 
@@ -650,7 +651,7 @@ useEffect(() => {
 
         .includes(
 
-          search.toLowerCase()
+          appliedSearch.toLowerCase()
 
         );
 
@@ -692,9 +693,9 @@ useEffect(() => {
 
 console.log(
 
-  "Recherche:",
+  "Recherche appliquée:",
 
-  search
+  appliedSearch
 
 );
 
@@ -728,7 +729,7 @@ const randomProducts = useMemo(
 
     selectedBrand,
 
-    search
+    appliedSearch
 
   ]
 
@@ -738,7 +739,7 @@ const randomProducts = useMemo(
 
 const displayedProducts =
 
-  search.trim()
+  appliedSearch.trim()
 
     ? filteredProducts
 
@@ -770,8 +771,9 @@ const displayedProducts =
         flex: 0 0 auto;
       }
       .konan-products-horizontal-row {
-        display: flex; flex-wrap: nowrap; gap: clamp(12px, 2vw, 22px);
-        width: 100%; overflow-x: auto; overflow-y: hidden;
+        display: flex; flex-wrap: nowrap; align-items: stretch;
+        gap: clamp(12px, 2vw, 22px);
+        width: 100%; min-width: 0; overflow-x: auto; overflow-y: hidden;
         padding: 5px 2px 16px; box-sizing: border-box;
         -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;
         touch-action: pan-x pan-y; scroll-snap-type: x proximity;
@@ -779,12 +781,20 @@ const displayedProducts =
       }
       .konan-products-horizontal-row::-webkit-scrollbar { display: none; }
       .konan-product-link {
-        display: block;
+        display: flex;
         flex: 0 0 clamp(300px, 30vw, 380px);
         width: clamp(300px, 30vw, 380px);
         min-width: 0;
+        align-self: stretch;
         scroll-snap-align: start;
         box-sizing: border-box;
+        color: inherit;
+        text-decoration: none;
+      }
+      .konan-product-link:focus-visible {
+        outline: 3px solid rgba(91,108,255,.45);
+        outline-offset: 4px;
+        border-radius: 20px;
       }
       @media (min-width: 768px) and (max-width: 1100px) {
         .konan-product-link {
@@ -794,8 +804,8 @@ const displayedProducts =
       }
       @media (max-width: 767px) {
         .konan-product-link {
-          flex-basis: min(86vw, 360px);
-          width: min(86vw, 360px);
+          flex-basis: min(88vw, 380px);
+          width: min(88vw, 380px);
         }
       }
       @media (max-width: 380px) {
@@ -844,6 +854,10 @@ const displayedProducts =
   style={{
 
     minHeight: "100vh",
+    width: "100%",
+    maxWidth: "100%",
+    minWidth: 0,
+    boxSizing: "border-box",
 
 
 
@@ -1198,213 +1212,6 @@ const displayedProducts =
 
 
   </Link>
-
-
-
-  {/* SEARCH */}
-
-
-
-  <div
-
-    style={{
-
-      display: "flex",
-
-      alignItems: "center",
-
-      flex: 1,
-
-      justifyContent: "flex-end",
-
-      minWidth: 0,
-
-      gap: "8px",
-
-    }}
-
-  >
-
-
-
-    <div
-
-      style={{
-
-        position: "relative",
-
-        flex: 1,
-
-        maxWidth:
-          viewportWidth < 380
-            ? "95px"
-            : viewportWidth < 768
-              ? "130px"
-              : "240px",
-
-      }}
-
-    >
-
-
-
-      <FaSearch
-
-        style={{
-
-          position: "absolute",
-
-          top: "50%",
-
-          left: "12px",
-
-          transform: "translateY(-50%)",
-
-          color: "var(--season-muted, #9CA3AF)",
-
-          fontSize: "13px",
-
-          pointerEvents: "none",
-
-        }}
-
-      />
-
-
-
-      <input
-
-        type="text"
-
-
-
-        placeholder="Rechercher..."
-
-
-
-        value={search}
-
-
-
-        onChange={(e) =>
-
-          setSearch(e.target.value)
-
-        }
-
-
-
-        style={{
-
-          width: "100%",
-
-
-
-          padding:
-
-            "9px 14px 9px 34px",
-
-
-
-          borderRadius: "30px",
-
-
-
-          border:
-
-            "1px solid var(--season-border, #E5E7EB)",
-
-
-
-          outline: "none",
-
-
-
-          fontSize:
-
-            viewportWidth < 768
-
-              ? "12px"
-
-              : "13px",
-
-
-
-          fontWeight: "500",
-
-
-
-          background:
-
-            "var(--season-surface, linear-gradient(135deg,#FFFFFF,#F9FAFB))",
-
-
-
-          color: "#111827",
-
-
-
-          boxShadow:
-
-            "0 5px 15px rgba(0,0,0,.05)",
-
-
-
-          transition: ".3s",
-
-        }}
-
-
-
-        onFocus={(e) => {
-
-
-
-          e.target.style.border =
-
-            "1px solid var(--season-primary, #5B6CFF)";
-
-
-
-          e.target.style.boxShadow =
-
-            "0 8px 20px var(--season-glow, rgba(91,108,255,.15))";
-
-
-
-        }}
-
-
-
-        onBlur={(e) => {
-
-
-
-          e.target.style.border =
-
-            "1px solid var(--season-border, #E5E7EB)";
-
-
-
-          e.target.style.boxShadow =
-
-            "0 5px 15px rgba(0,0,0,.05)";
-
-
-
-        }}
-
-
-
-      />
-
-
-
-    </div>
-
-
-
-  </div>
 
 
 
@@ -1976,6 +1783,176 @@ const displayedProducts =
 
 </div>
 
+
+
+
+{/* RECHERCHE BOUTIQUE — séparée du logo et du panier */}
+<form
+  role="search"
+  aria-label="Rechercher un produit dans la boutique"
+  onSubmit={(e) => {
+    e.preventDefault();
+    setAppliedSearch(search.trim());
+  }}
+  style={{
+    width: "100%",
+    maxWidth: "760px",
+    margin: viewportWidth < 768 ? "12px auto 24px" : "14px auto 30px",
+    padding: viewportWidth < 768 ? "0 2px" : "0 8px",
+    boxSizing: "border-box",
+    position: "sticky",
+    top: viewportWidth < 768
+      ? "calc(env(safe-area-inset-top, 0px) + 64px)"
+      : "calc(env(safe-area-inset-top, 0px) + 78px)",
+    zIndex: 999,
+    isolation: "isolate",
+  }}
+>
+  <div
+    style={{
+      display: "flex",
+      alignItems: "center",
+      gap: viewportWidth < 420 ? "8px" : "10px",
+      width: "100%",
+      padding: viewportWidth < 768 ? "7px" : "9px",
+      borderRadius: "22px",
+      background: "rgba(255,255,255,.96)",
+      border: "1px solid rgba(91,108,255,.14)",
+      boxShadow: "0 12px 30px rgba(31,41,55,.08)",
+      backdropFilter: "blur(16px)",
+      WebkitBackdropFilter: "blur(16px)",
+      boxSizing: "border-box",
+    }}
+  >
+    <div
+      style={{
+        position: "relative",
+        flex: "1 1 auto",
+        minWidth: 0,
+      }}
+    >
+      <FaSearch
+        aria-hidden="true"
+        style={{
+          position: "absolute",
+          left: "15px",
+          top: "50%",
+          transform: "translateY(-50%)",
+          color: "var(--season-primary, #5B6CFF)",
+          fontSize: "16px",
+          pointerEvents: "none",
+        }}
+      />
+      <input
+        type="search"
+        name="boutique-search"
+        autoComplete="off"
+        placeholder="Que recherchez-vous ?"
+        aria-label="Nom du produit à rechercher"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        style={{
+          display: "block",
+          width: "100%",
+          minWidth: 0,
+          height: viewportWidth < 768 ? "46px" : "50px",
+          padding: "0 14px 0 43px",
+          borderRadius: "15px",
+          border: "1px solid #E8ECF5",
+          outline: "none",
+          background: "#F8FAFC",
+          color: "#111827",
+          fontSize: "16px",
+          lineHeight: 1.3,
+          fontWeight: 500,
+          boxSizing: "border-box",
+          WebkitAppearance: "none",
+          appearance: "none",
+          WebkitTextSizeAdjust: "100%",
+          textSizeAdjust: "100%",
+          touchAction: "manipulation",
+        }}
+        onFocus={(e) => {
+          e.currentTarget.style.borderColor = "var(--season-primary, #5B6CFF)";
+          e.currentTarget.style.boxShadow = "0 0 0 3px rgba(91,108,255,.10)";
+          e.currentTarget.style.background = "#FFFFFF";
+        }}
+        onBlur={(e) => {
+          e.currentTarget.style.borderColor = "#E8ECF5";
+          e.currentTarget.style.boxShadow = "none";
+          e.currentTarget.style.background = "#F8FAFC";
+        }}
+      />
+    </div>
+
+    <button
+      type="submit"
+      style={{
+        flex: "0 0 auto",
+        minWidth: viewportWidth < 380 ? "102px" : "116px",
+        height: viewportWidth < 768 ? "46px" : "50px",
+        padding: viewportWidth < 380 ? "0 11px" : "0 17px",
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: "8px",
+        border: "none",
+        borderRadius: "15px",
+        background: "linear-gradient(135deg,var(--season-primary, #5B6CFF),var(--season-secondary, #7C4DFF))",
+        color: "#FFFFFF",
+        fontSize: viewportWidth < 380 ? "12px" : "13px",
+        fontWeight: 800,
+        whiteSpace: "nowrap",
+        cursor: "pointer",
+        boxShadow: "0 8px 18px rgba(91,108,255,.22)",
+      }}
+    >
+      <FaSearch aria-hidden="true" />
+      Rechercher
+    </button>
+  </div>
+
+  <div
+    style={{
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: "10px",
+      minHeight: "22px",
+      padding: "5px 8px 0",
+      color: "#6B7280",
+      fontSize: "11px",
+      fontWeight: 600,
+    }}
+  >
+    <span>
+      {appliedSearch.trim()
+        ? `${filteredProducts.length} résultat(s) pour « ${appliedSearch} »`
+        : "Explorez les collections KONAN SHOPPING"}
+    </span>
+    {(search || appliedSearch) && (
+      <button
+        type="button"
+        onClick={() => {
+          setSearch("");
+          setAppliedSearch("");
+        }}
+        style={{
+          border: "none",
+          background: "transparent",
+          color: "var(--season-primary, #5B6CFF)",
+          fontSize: "11px",
+          fontWeight: 800,
+          cursor: "pointer",
+          padding: "3px 0 3px 8px",
+          whiteSpace: "nowrap",
+        }}
+      >
+        Effacer
+      </button>
+    )}
+  </div>
+</form>
 
 
 {/* HERO */}
@@ -5052,7 +5029,7 @@ className="categoriesSlider"
   ) : displayedProducts.length === 0 ? (
     products.length > 0 &&
     selectedCategory !== "Tous" &&
-    !search.trim() &&
+    !appliedSearch.trim() &&
     !selectedBrand ? (
       <div
         role="status"
@@ -5199,7 +5176,7 @@ className="categoriesSlider"
 
     key={product._id}
 
-
+    className="konan-product-link"
 
     to={`/product/${product._id}`}
 
@@ -5311,13 +5288,9 @@ boxSizing: "border-box",
 
 
 
-minHeight:
+height: "100%",
 
-  viewportWidth < 768
-
-    ? "330px"
-
-    : "390px",
+  minHeight: viewportWidth < 768 ? "390px" : "450px",
 
 }}
 
@@ -5326,67 +5299,50 @@ minHeight:
 
 
       <div
-
+        role="button"
+        tabIndex={0}
+        aria-label={
+          wishlist.some((item) => item._id === product._id)
+            ? `Retirer ${product.name} des favoris`
+            : `Ajouter ${product.name} aux favoris`
+        }
+        aria-pressed={wishlist.some((item) => item._id === product._id)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            e.stopPropagation();
+            toggleWishlist(product);
+          }
+        }}
         onClick={(e) => {
-
-
-
           e.preventDefault();
-
-
-
           e.stopPropagation();
-
-
-
           toggleWishlist(product);
-
-
-
         }}
-
-
-
         style={{
-
           position: "absolute",
-
-          top: "15px",
-
-          right: "15px",
-
-          fontSize: "24px",
-
+          top: "12px",
+          right: "12px",
+          zIndex: 5,
+          width: "46px",
+          height: "46px",
+          padding: 0,
+          borderRadius: "50%",
+          border: "1px solid rgba(226,232,240,.95)",
+          background: "rgba(255,255,255,.96)",
+          boxShadow: "0 6px 18px rgba(15,23,42,.16)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: "22px",
           cursor: "pointer",
-
+          WebkitTapHighlightColor: "transparent",
+          touchAction: "manipulation",
         }}
-
       >
-
-
-
-     {
-
-(
-
-  wishlist
-
-).some(
-
-  (item) =>
-
-    item._id === product._id
-
-)
-
-  ? <FaHeart color="blue" />
-
-: <FaHeart color="#d1d5db" />
-
-}
-
-
-
+        {wishlist.some((item) => item._id === product._id)
+          ? <FaHeart color="#2563eb" />
+          : <FaHeart color="#9ca3af" />}
       </div>
 
 
@@ -5460,6 +5416,8 @@ minHeight:
 
 
       display: "block",
+      padding: 0,
+      boxSizing: "border-box",
 
 
 
@@ -5476,9 +5434,12 @@ minHeight:
               <div
 
                 style={{
-
-                  marginTop: "20px",
-
+                  marginTop: "10px",
+                  width: "100%",
+                  minWidth: 0,
+                  display: "flex",
+                  flexDirection: "column",
+                  flex: "1 1 auto",
                 }}
 
               >
@@ -5489,7 +5450,7 @@ minHeight:
 
                 style={{
 
-  marginTop: "16px",
+  marginTop: "8px",
 
 
 
@@ -5842,13 +5803,13 @@ avis )
                 <div
 
                   style={{
-
                     display: "flex",
-
+                    alignItems: "stretch",
                     gap: "8px",
-
-                    marginTop: "8px",
-
+                    marginTop: "auto",
+                    paddingTop: "10px",
+                    width: "100%",
+                    minWidth: 0,
                   }}
 
                 >
