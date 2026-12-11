@@ -251,6 +251,14 @@ const selectedBrand =
   // uniquement après validation par le bouton ou la touche Entrée.
   const [search, setSearch] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
+  const [searchButtonState, setSearchButtonState] = useState("idle");
+  const [searchNotice, setSearchNotice] = useState("");
+
+  useEffect(() => {
+    if (!searchNotice) return undefined;
+    const noticeTimer = window.setTimeout(() => setSearchNotice(""), 3500);
+    return () => window.clearTimeout(noticeTimer);
+  }, [searchNotice]);
 
 
 
@@ -382,6 +390,7 @@ useEffect(() => {
 
 const [wishlist, setWishlist] = useState(() => readSafeArray(`favorites_${getClientStorageId()}`));
 const [cart, setCart] = useState(() => normalizeCart(readSafeArray(`cart_${getClientStorageId()}`)));
+  const [addFeedbackProductId, setAddFeedbackProductId] = useState(null);
 
   // Synchronisation avec l'accueil, la page favoris et les autres onglets.
   useEffect(() => {
@@ -473,6 +482,10 @@ const playSound = () => {
 
 const addToCart = (product) => {
   if (!product || typeof product._id !== "string" || !product._id) return;
+  setAddFeedbackProductId(product._id);
+  window.setTimeout(() => {
+    setAddFeedbackProductId((current) => current === product._id ? null : current);
+  }, 1700);
   setCart((previousCart) => {
     const current = normalizeCart(previousCart);
     const existing = current.find((item) => item._id === product._id);
@@ -763,11 +776,34 @@ const displayedProducts =
       <>
     <style>{`
       @keyframes konanBoutiqueSpin { to { transform: rotate(360deg); } }
+      @keyframes konanSearchNoticeIn {
+        from { opacity: 0; transform: translate(-50%, -8px); }
+        to { opacity: 1; transform: translate(-50%, 0); }
+      }
+      @keyframes konanSearchDot {
+        0%, 80%, 100% { transform: translateY(0); opacity: .45; }
+        40% { transform: translateY(-4px); opacity: 1; }
+      }
+      .konan-search-dots {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+      }
+      .konan-search-dots span {
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: currentColor;
+        animation: konanSearchDot 1.35s infinite ease-in-out;
+      }
+      .konan-search-dots span:nth-child(2) { animation-delay: .22s; }
+      .konan-search-dots span:nth-child(3) { animation-delay: .44s; }
       .konan-boutique-spinner {
         width: 42px; height: 42px;
         border: 4px solid rgba(91,108,255,.16);
         border-top-color: #5b6cff; border-right-color: #7c4dff;
-        border-radius: 50%; animation: konanBoutiqueSpin .8s linear infinite;
+        border-radius: 50%; animation: konanBoutiqueSpin 1.25s linear infinite;
         flex: 0 0 auto;
       }
       .konan-products-horizontal-row {
@@ -803,15 +839,72 @@ const displayedProducts =
         }
       }
       @media (max-width: 767px) {
+        .konan-products-horizontal-row {
+          gap: 9px;
+          padding: 4px 1px 12px;
+        }
         .konan-product-link {
-          flex-basis: min(88vw, 380px);
-          width: min(88vw, 380px);
+          flex: 0 0 calc((100vw - 36px) / 2);
+          width: calc((100vw - 36px) / 2);
+          max-width: 220px;
+        }
+        .konan-product-card {
+          padding: 8px !important;
+          min-height: 0 !important;
+        }
+        .konan-product-image {
+          height: 118px !important;
+          border-radius: 12px !important;
+        }
+        .konan-product-fav {
+          top: 7px !important;
+          right: 7px !important;
+          width: 34px !important;
+          height: 34px !important;
+          font-size: 16px !important;
+        }
+        .konan-product-name {
+          margin-top: 5px !important;
+          font-size: 13px !important;
+          line-height: 1.25 !important;
+          display: -webkit-box;
+          -webkit-line-clamp: 2;
+          -webkit-box-orient: vertical;
+          overflow: hidden;
+          min-height: 32px;
+        }
+        .konan-product-price {
+          margin-top: 6px !important;
+          margin-bottom: 8px !important;
+          font-size: 16px !important;
+        }
+        .konan-product-actions {
+          gap: 5px !important;
+          padding-top: 6px !important;
+        }
+        .konan-product-actions button {
+          min-width: 0;
+          padding: 8px 4px !important;
+          border-radius: 10px !important;
+          font-size: 10px !important;
+          gap: 4px !important;
         }
       }
       @media (max-width: 380px) {
         .konan-product-link {
-          flex-basis: 88vw;
-          width: 88vw;
+          flex-basis: calc((100vw - 32px) / 2);
+          width: calc((100vw - 32px) / 2);
+        }
+        .konan-product-image {
+          height: 105px !important;
+        }
+        .konan-product-fav {
+          width: 31px !important;
+          height: 31px !important;
+          font-size: 14px !important;
+        }
+        .konan-product-actions button {
+          font-size: 9px !important;
         }
       }
       @media (prefers-reduced-motion: reduce) {
@@ -1219,7 +1312,9 @@ const displayedProducts =
 
 
 
-  <Link
+  <div style={{ display: "flex", alignItems: "center", gap: viewportWidth < 768 ? "7px" : "9px", flexShrink: 0 }}>
+
+<Link
 
     to="/checkout"
 
@@ -1412,6 +1507,62 @@ const displayedProducts =
 
 
   </Link>
+
+
+
+  <Link
+    to="/favorites"
+    aria-label={`Ouvrir mes favoris (${wishlist.length})`}
+    title="Mes favoris"
+    style={{
+      position: "relative",
+      textDecoration: "none",
+      flexShrink: 0,
+      WebkitTapHighlightColor: "transparent",
+    }}
+  >
+    <div
+      style={{
+        width: viewportWidth < 768 ? "40px" : "46px",
+        height: viewportWidth < 768 ? "40px" : "46px",
+        borderRadius: "14px",
+        background: "linear-gradient(135deg,#111827,#374151)",
+        display: "flex",
+        justifyContent: "center",
+        alignItems: "center",
+        color: "#FFFFFF",
+        fontSize: viewportWidth < 768 ? "16px" : "18px",
+        boxShadow: "0 8px 20px rgba(0,0,0,.15)",
+      }}
+    >
+      <FaHeart />
+    </div>
+    {wishlist.length > 0 && (
+      <div
+        style={{
+          position: "absolute",
+          top: "-5px",
+          right: "-5px",
+          minWidth: viewportWidth < 768 ? "18px" : "20px",
+          height: viewportWidth < 768 ? "18px" : "20px",
+          padding: "0 3px",
+          boxSizing: "border-box",
+          borderRadius: "50%",
+          background: "linear-gradient(135deg,#EF4444,#DC2626)",
+          color: "#FFFFFF",
+          display: "flex",
+          justifyContent: "center",
+          alignItems: "center",
+          fontSize: "9px",
+          fontWeight: "800",
+          border: "2px solid #FFFFFF",
+        }}
+      >
+        {wishlist.length}
+      </div>
+    )}
+  </Link>
+</div>
 
 
 
@@ -1787,12 +1938,77 @@ const displayedProducts =
 
 
 {/* RECHERCHE BOUTIQUE — séparée du logo et du panier */}
+{searchNotice && (
+  <div
+    role="alert"
+    aria-live="assertive"
+    style={{
+      position: "fixed",
+      top: "calc(env(safe-area-inset-top, 0px) + 16px)",
+      left: "50%",
+      transform: "translateX(-50%)",
+      width: "min( calc(100vw - 32px), 480px )",
+      boxSizing: "border-box",
+      zIndex: 3000,
+      display: "flex",
+      alignItems: "center",
+      gap: "11px",
+      padding: "14px 16px",
+      borderRadius: "16px",
+      background: "#fff",
+      color: "#7F1D1D",
+      border: "1px solid #FECACA",
+      boxShadow: "0 14px 35px rgba(127,29,29,.18)",
+      fontSize: "13px",
+      lineHeight: 1.5,
+      fontWeight: 700,
+      animation: "konanSearchNoticeIn .25s ease-out",
+    }}
+  >
+    <span
+      aria-hidden="true"
+      style={{
+        width: "30px",
+        height: "30px",
+        flex: "0 0 30px",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        borderRadius: "50%",
+        background: "#FEE2E2",
+        color: "#DC2626",
+        fontSize: "17px",
+        fontWeight: 900,
+      }}
+    >
+      !
+    </span>
+    {searchNotice}
+  </div>
+)}
 <form
   role="search"
   aria-label="Rechercher un produit dans la boutique"
   onSubmit={(e) => {
     e.preventDefault();
-    setAppliedSearch(search.trim());
+    const query = search.trim();
+
+    if (!query) {
+      setSearchNotice("Veuillez entrer le nom d’un article avant de recommencer votre recherche.");
+      setSearchButtonState("idle");
+      return;
+    }
+
+    if (searchButtonState !== "idle") return;
+
+    setSearchNotice("");
+    setSearchButtonState("loading");
+
+    window.setTimeout(() => {
+      setAppliedSearch(query);
+      setSearchButtonState("success");
+      window.setTimeout(() => setSearchButtonState("idle"), 1300);
+    }, 650);
   }}
   style={{
     width: "100%",
@@ -1887,6 +2103,15 @@ const displayedProducts =
 
     <button
       type="submit"
+      disabled={searchButtonState !== "idle"}
+      aria-live="polite"
+      aria-label={
+        searchButtonState === "loading"
+          ? "Recherche en cours"
+          : searchButtonState === "success"
+            ? "Recherche effectuée"
+            : "Rechercher"
+      }
       style={{
         flex: "0 0 auto",
         minWidth: viewportWidth < 380 ? "102px" : "116px",
@@ -1898,17 +2123,39 @@ const displayedProducts =
         gap: "8px",
         border: "none",
         borderRadius: "15px",
-        background: "linear-gradient(135deg,var(--season-primary, #5B6CFF),var(--season-secondary, #7C4DFF))",
+        background: searchButtonState === "success"
+          ? "linear-gradient(135deg,#16A34A,#15803D)"
+          : "linear-gradient(135deg,var(--season-primary, #5B6CFF),var(--season-secondary, #7C4DFF))",
         color: "#FFFFFF",
         fontSize: viewportWidth < 380 ? "12px" : "13px",
         fontWeight: 800,
         whiteSpace: "nowrap",
-        cursor: "pointer",
-        boxShadow: "0 8px 18px rgba(91,108,255,.22)",
+        cursor: searchButtonState === "idle" ? "pointer" : "default",
+        opacity: searchButtonState === "loading" ? .92 : 1,
+        boxShadow: searchButtonState === "success"
+          ? "0 8px 18px rgba(22,163,74,.24)"
+          : "0 8px 18px rgba(91,108,255,.22)",
+        transition: "background .55s ease, box-shadow .55s ease, opacity .45s ease, transform .55s ease",
       }}
     >
-      <FaSearch aria-hidden="true" />
-      Rechercher
+      {searchButtonState === "loading" ? (
+        <>
+          <span className="konan-search-dots" aria-hidden="true">
+            <span /><span /><span />
+          </span>
+          Recherche
+        </>
+      ) : searchButtonState === "success" ? (
+        <>
+          <span aria-hidden="true">✓</span>
+          Fait
+        </>
+      ) : (
+        <>
+          <FaSearch aria-hidden="true" />
+          Rechercher
+        </>
+      )}
     </button>
   </div>
 
@@ -5195,11 +5442,8 @@ className="categoriesSlider"
 
 
     <div
-
-
-
+      className="konan-product-card"
       onClick={() => {
-
         playSound();
 
       }}
@@ -5299,6 +5543,7 @@ height: "100%",
 
 
       <div
+        className="konan-product-fav"
         role="button"
         tabIndex={0}
         aria-label={
@@ -5348,9 +5593,8 @@ height: "100%",
 
 
   <div
-
+  className="konan-product-image"
   style={{
-
     width: "100%",
 
 
@@ -5447,7 +5691,7 @@ height: "100%",
 
 
                 <h3
-
+                className="konan-product-name"
                 style={{
 
   marginTop: "8px",
@@ -5769,6 +6013,7 @@ avis )
 
 
                 <h2
+                className="konan-product-price"
 
                 style={{
 
@@ -5801,6 +6046,7 @@ avis )
 
 
                 <div
+                  className="konan-product-actions"
 
                   style={{
                     display: "flex",
@@ -5858,9 +6104,9 @@ avis )
 
 
 
-    e.currentTarget.style.background =
-
-      "#f8faff";
+    e.currentTarget.style.background = addFeedbackProductId === product._id
+      ? "linear-gradient(135deg,#22C55E,#15803D)"
+      : "#f8faff";
 
 
 
@@ -5884,9 +6130,9 @@ avis )
 
 
 
-    e.currentTarget.style.background =
-
-      "white";
+    e.currentTarget.style.background = addFeedbackProductId === product._id
+      ? "linear-gradient(135deg,#22C55E,#15803D)"
+      : "white";
 
 
 
@@ -5918,15 +6164,17 @@ fontSize:
 
 
 
-    border: "1px solid #e5e7eb",
+    border: addFeedbackProductId === product._id ? "1px solid #16A34A" : "1px solid #e5e7eb",
 
 
 
-    background: "white",
+    background: addFeedbackProductId === product._id
+      ? "linear-gradient(135deg,#22C55E,#15803D)"
+      : "white",
 
 
 
-    color: "#111827",
+    color: addFeedbackProductId === product._id ? "#FFFFFF" : "#111827",
 
 
 
@@ -5956,7 +6204,11 @@ fontSize:
 
 
 
-    transition: "0.3s",
+    transition: "background 650ms ease, color 650ms ease, border-color 650ms ease, box-shadow 650ms ease, transform 650ms ease",
+
+    boxShadow: addFeedbackProductId === product._id
+      ? "0 8px 20px rgba(22,163,74,.24)"
+      : "none",
 
   }}
 
@@ -5964,11 +6216,11 @@ fontSize:
 
 
 
-  <FaShoppingCart />
+  {addFeedbackProductId === product._id ? <span aria-hidden="true">✓</span> : <FaShoppingCart />}
 
 
 
-  Ajouter
+  {addFeedbackProductId === product._id ? "Ajouté" : "Ajouter"}
 
 
 

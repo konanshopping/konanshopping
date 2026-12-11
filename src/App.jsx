@@ -1521,6 +1521,8 @@ if (
     html {
       -webkit-text-size-adjust: 100%;
       text-size-adjust: 100%;
+      scroll-padding-top: env(safe-area-inset-top, 0px);
+      scroll-padding-bottom: env(safe-area-inset-bottom, 0px);
     }
 
     body {
@@ -1543,6 +1545,44 @@ if (
 
     input, textarea, select {
       font-size: 16px;
+    }
+
+    .konan-home-page {
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+      min-height: 100vh;
+      min-height: 100dvh;
+      overflow-x: clip;
+      isolation: isolate;
+    }
+
+    .konan-home-page > * {
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    @media (max-width: 767px) {
+      /* Safari iOS zooms when a focused text field is smaller than 16px. */
+      .konan-home-page input:not([type="file"]):not([type="checkbox"]):not([type="radio"]),
+      .konan-home-page textarea,
+      .konan-home-page select {
+        font-size: 16px !important;
+        line-height: 1.25;
+        max-width: 100%;
+      }
+
+      .konan-home-page {
+        padding-left: max(0px, env(safe-area-inset-left, 0px));
+        padding-right: max(0px, env(safe-area-inset-right, 0px));
+      }
+
+      .konan-seasonal-header {
+        left: 0;
+        right: 0;
+        width: 100%;
+        max-width: 100%;
+      }
     }
 
     .konan-products-horizontal-row {
@@ -1645,12 +1685,16 @@ if (
   />
 
   <div
+      className="konan-home-page"
       style={{
         minHeight: "100vh",
+        minHeight: "100dvh",
         background: "var(--season-page, #f5f5f7)",
         fontFamily: "Arial",
         width: "100%",
         maxWidth: "100%",
+        minWidth: 0,
+        overflowX: "clip",
         boxSizing: "border-box",
         paddingBottom: viewportWidth < 768 ? "calc(110px + env(safe-area-inset-bottom, 0px))" : "32px",
       }}
@@ -2679,7 +2723,7 @@ if (
             padding:
               "8px 10px",
 
-            fontSize: "13px",
+            fontSize: "16px",
 
             background:
               "transparent",
@@ -3116,6 +3160,10 @@ if (
     background: "var(--season-surface, #FFFFFF)",
     borderRadius: "18px",
     padding: "8px",
+    width: "100%",
+    maxWidth: "100%",
+    minWidth: 0,
+    boxSizing: "border-box",
     display: "flex",
     alignItems: "center",
     gap: image ? "5px" : "8px",
@@ -3157,7 +3205,8 @@ if (
   <div
     style={{
       flex: 1,
-      minWidth: image ? "80px" : "140px",
+      minWidth: 0,
+      maxWidth: "100%",
       display: "flex",
       alignItems: "center",
       gap: "6px",
@@ -3190,7 +3239,7 @@ if (
         border: "none",
         outline: "none",
         background: "transparent",
-        fontSize: "12px",
+        fontSize: "16px",
         color: "var(--season-text, #111827)",
         WebkitTextFillColor: "var(--season-text, #111827)",
         caretColor: "var(--season-primary, #4B2E83)",
