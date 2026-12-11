@@ -1254,8 +1254,8 @@ const productsForDisplay = useMemo(() => {
       text
         .toLowerCase()
         .normalize("NFD")
-        .replace(/[user?._id || getStableGuestId()u0300-user?._id || getStableGuestId()u036f]/g, "")
-        .replace(/[^user?._id || getStableGuestId()wuser?._id || getStableGuestId()s]/g, " ");
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^\w\s]/g, " ");
 
     const stopWords = [
       "je","j","veux","voudrais","cherche",
@@ -1265,7 +1265,7 @@ const productsForDisplay = useMemo(() => {
     ];
 
     const keywords = normalize(searchQuery)
-      .split(/user?._id || getStableGuestId()s+/)
+      .split(/\s+/)
       .filter(
         word =>
           word &&
@@ -1506,6 +1506,45 @@ if (
   return (
   <>
   <style>{`
+    /* Responsive safeguards: desktop, tablet, mobile and Safari iOS */
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body, #root {
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+      margin: 0;
+    }
+
+    html {
+      -webkit-text-size-adjust: 100%;
+      text-size-adjust: 100%;
+    }
+
+    body {
+      overflow-x: hidden;
+      overscroll-behavior-x: none;
+    }
+
+    img, video, iframe, canvas, svg {
+      max-width: 100%;
+    }
+
+    button, input, textarea, select {
+      max-width: 100%;
+      font: inherit;
+    }
+
+    button, a, input, textarea, select {
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    input, textarea, select {
+      font-size: 16px;
+    }
+
     .konan-products-horizontal-row {
       scrollbar-width: none !important;
       -ms-overflow-style: none !important;
@@ -3829,8 +3868,8 @@ Essayez une autre image ou utilisez une photo plus claire pour améliorer la rec
     text
       .toLowerCase()
       .normalize("NFD")
-      .replace(/[user?._id || getStableGuestId()u0300-user?._id || getStableGuestId()u036f]/g, "")
-      .replace(/[^user?._id || getStableGuestId()wuser?._id || getStableGuestId()s]/g, " ");
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^\w\s]/g, " ");
 
   const stopWords = [
     "je","j","veux","voudrais","cherche",
@@ -3840,7 +3879,7 @@ Essayez une autre image ou utilisez une photo plus claire pour améliorer la rec
   ];
 
   const keywords = normalize(searchQuery)
-    .split(/user?._id || getStableGuestId()s+/)
+    .split(/\s+/)
     .filter(
       word =>
         word &&

@@ -198,156 +198,134 @@ function Favorites() {
 
     useState(true);
 
-  const user = getStoredUser();
-
   useEffect(() => {
 
-    // ======================
+    let isMounted = true;
 
-    // CLIENT CONNECTÉ
+    // Une session connectée utilise toujours MongoDB comme source de vérité.
+    // Le stockage local reste un cache pour synchroniser les autres composants.
+    const refreshFavorites = async (showLoading = false) => {
 
-    // ======================
+      const currentUser = getStoredUser();
 
-    if (user?._id) {
+      if (showLoading && isMounted) {
+        setLoading(true);
+      }
 
-      const userId = String(user._id);
+      if (currentUser?._id) {
 
-      if (!isValidObjectId(userId)) {
+        const userId = String(currentUser._id);
 
-        safeStorageRemove("user");
+        if (!isValidObjectId(userId)) {
 
-        safeStorageRemove("token");
+          safeStorageRemove("user");
+          safeStorageRemove("token");
+          safeStorageRemove("userToken");
 
-        safeStorageRemove("userToken");
+          if (isMounted) {
+            navigate("/login");
+            setLoading(false);
+          }
 
-        navigate("/login");
+          return;
 
-        setLoading(false);
+        }
+
+        try {
+
+          const res = await api.get(
+            `/api/favorites/${userId}`,
+            getAuthConfig()
+          );
+
+          const data = Array.isArray(res?.data)
+            ? res.data
+            : [];
+
+          if (!isMounted) return;
+
+          setFavorites(data);
+
+          // Cache local du compte : ne remplace jamais la réponse serveur.
+          safeStorageSet(
+            `favorites_${userId}`,
+            JSON.stringify(data)
+          );
+
+        } catch (err) {
+
+          console.log(err);
+
+          // En cas d'échec réseau, on conserve l'état affiché plutôt que
+          // d'écraser les favoris serveur par un ancien cache local.
+          if (isMounted && showLoading) {
+            toast.error(getErrorMessage(err));
+          }
+
+        } finally {
+
+          if (isMounted && showLoading) {
+            setLoading(false);
+          }
+
+        }
 
         return;
 
       }
 
-      api
+      // Visiteur : les favoris restent liés à son identifiant invité.
+      const guestId = getStableGuestId();
+      const favoritesKey = `favorites_${guestId}`;
+      const savedFavorites = safeParse(
+        safeStorageGet(favoritesKey),
+        []
+      );
 
-        .get(`/api/favorites/${userId}`, getAuthConfig())
+      if (isMounted) {
+        setFavorites(
+          Array.isArray(savedFavorites) ? savedFavorites : []
+        );
+        if (showLoading) setLoading(false);
+      }
 
-        .then((res) => {
+    };
 
-          const data = Array.isArray(res?.data)
+    const updateFavorites = () => {
+      // Après un changement de favoris, relire MongoDB pour un client connecté.
+      // Pour un visiteur, refreshFavorites relit son stockage local.
+      refreshFavorites(false);
+    };
 
-            ? res.data
+    refreshFavorites(true);
 
-            : [];
+    window.addEventListener(
+      "favoritesUpdated",
+      updateFavorites
+    );
 
-          setFavorites(data);
+    return () => {
+      isMounted = false;
+      window.removeEventListener(
+        "favoritesUpdated",
+        updateFavorites
+      );
+    };
 
-        })
-
-        .catch((err) => {
-
-          console.log(err);
-
-          toast.error(getErrorMessage(err));
-
-        })
-
-        .finally(() => {
-
-          setLoading(false);
-
-        });
-
-    }
-
-    // ======================
-
-    // CLIENT NON CONNECTÉ
-
-    // ======================
-
-else {
-  const guestId = getStableGuestId();
-  const favoritesKey = `favorites_${guestId}`;
-
-  const savedFavorites =
-    safeParse(safeStorageGet(favoritesKey), []);
-
-  setFavorites(Array.isArray(savedFavorites) ? savedFavorites : []);
-
-  setLoading(false);
-}
-
-  }, []);
+  }, [navigate]);
 
   // =========================
-
   // FAVORITES COUNT
-
   // =========================
 
   useEffect(() => {
 
     safeStorageSet(
-
       "favoritesCount",
-
       favorites.length
-
     );
 
   }, [favorites]);
-
-useEffect(() => {
-
-  const updateFavorites =
-
-    () => {
-
-      const user = getStoredUser();
-
-      const clientId =
-
-        user?._id ||
-
-        getStableGuestId();
-
-      const favoritesKey =
-
-        `favorites_${clientId}`;
-
-      const parsedFavorites =
-        safeParse(safeStorageGet(favoritesKey), []);
-
-      setFavorites(
-        Array.isArray(parsedFavorites) ? parsedFavorites : []
-      );
-
-    };
-
-    updateFavorites();
-
-  window.addEventListener(
-
-    "favoritesUpdated",
-
-    updateFavorites
-
-  );
-
-  return () => {
-
-    window.removeEventListener(
-
-      "favoritesUpdated",
-
-      updateFavorites
-
-    );
-
-  };
-
-}, []);
 
   // =========================
 
@@ -676,9 +654,11 @@ const buyNow = async (product) => {
       return;
 
     }
-if (user?._id) {
+const currentUser = getStoredUser();
 
-      const userId = String(user._id);
+    if (currentUser?._id) {
+
+      const userId = String(currentUser._id);
 
       const favoriteProductId = safeProductId;
 
@@ -717,7 +697,7 @@ await api.delete(
 
       const clientId =
 
-        user?._id ||
+        currentUser?._id ||
 
         getStableGuestId();
 

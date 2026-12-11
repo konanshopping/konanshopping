@@ -308,6 +308,75 @@ api.interceptors.response.use(
   handleUnauthorized
 );
 
+
+// Réduit les photos avant l'envoi afin de respecter les limites JSON/MongoDB
+// tout en conservant une qualité suffisante pour une photo de profil.
+const compressProfileImage = async (file) => {
+  const loadImage = async () => {
+    if (typeof createImageBitmap === "function") {
+      return await createImageBitmap(file);
+    }
+
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error("Lecture de l'image impossible."));
+      reader.readAsDataURL(file);
+    });
+
+    return await new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error("Image illisible."));
+      image.src = dataUrl;
+    });
+  };
+
+  const image = await loadImage();
+  let width = image.width;
+  let height = image.height;
+  const maxDimension = 900;
+
+  if (width > maxDimension || height > maxDimension) {
+    const scale = Math.min(maxDimension / width, maxDimension / height);
+    width = Math.max(1, Math.round(width * scale));
+    height = Math.max(1, Math.round(height * scale));
+  }
+
+  const canvas = document.createElement("canvas");
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Compression de l'image indisponible.");
+
+  const maxDataUrlLength = 1_250_000;
+  let result = "";
+
+  // Une photo de profil n'a pas besoin d'être animée : conversion JPEG
+  // pour réduire fortement le poids, même si le fichier source est PNG/GIF.
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    canvas.width = width;
+    canvas.height = height;
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, width, height);
+    context.drawImage(image, 0, 0, width, height);
+
+    const quality = [0.82, 0.74, 0.66, 0.58, 0.5][attempt];
+    result = canvas.toDataURL("image/jpeg", quality);
+
+    if (result.length <= maxDataUrlLength) break;
+
+    width = Math.max(320, Math.round(width * 0.82));
+    height = Math.max(320, Math.round(height * 0.82));
+  }
+
+  if (typeof image.close === "function") image.close();
+
+  if (!result || result.length > maxDataUrlLength) {
+    throw new Error("La photo est trop volumineuse après compression. Choisissez une autre image.");
+  }
+
+  return result;
+};
+
 function Account() {
 
 
@@ -358,42 +427,6 @@ const logout = async () => {
   const user = getStoredUser();
 
   const userId = user?._id ? String(user._id) : "";
-
-
-
-
-
-
-
-  if (!user || !isValidObjectId(userId)) {
-
-
-
-
-
-
-
-    window.location.href =
-
-
-
-      "/login";
-
-
-
-
-
-
-
-    return null;
-
-
-
-
-
-
-
-  }
 
 
 
@@ -583,117 +616,18 @@ const [sessionVerified, setSessionVerified] = useState(false);
 
 
 
-  const loadAvatar =
-
-
-
-    async () => {
-
-
-
-
-
-
-
-      try {
-
-
-
-
-
-
-
-        const res =
-
-
-
-          await api.get(
-
-
-
-
-
-
-
-            `/users/${userId}`
-
-
-
-
-
-
-
-          );
-
-
-
-
-
-
-
-        if (res.data.avatar) {
-
-
-
-
-
-
-
-          setProfileImage(
-
-
-
-            res.data.avatar
-
-
-
-          );
-
-
-
-
-
-
-
-        }
-
-
-
-
-
-
-
-      } catch (err) {
-
-
-
-
-
-
-
-        console.log(err);
-
-
-
-
-
-
-
-      }
-
-
-
-
-
-
-
-    };
-
-
-
-
-
-
+  const loadAvatar = async () => {
+    if (!isValidObjectId(userId)) return;
+
+    try {
+      const res = await api.get(`/users/${userId}`);
+      setProfileImage(
+        typeof res.data?.avatar === "string" ? res.data.avatar : ""
+      );
+    } catch (err) {
+      console.error("Erreur de chargement de l'avatar :", err);
+    }
+  };
 
   loadAvatar();
 
@@ -2083,218 +2017,65 @@ return (
 
 
   onChange={async (e) => {
-
-
-
-
-
-
-
-  const file = e.target.files?.[0];
-
-
-
-
-
-
-
-  if (!file) return;
-
-
-
-  const allowedTypes = ["image/jpeg", "image/png", "image/webp", "image/gif"];
-
-  const maxFileSize = 5 * 1024 * 1024;
-
-
-
-  if (!allowedTypes.includes(file.type)) {
-
-    alert("Format d’image non autorisé. Utilisez JPG, PNG, WEBP ou GIF.");
-
-    e.target.value = "";
-
-    return;
-
-  }
-
-
-
-  if (file.size > maxFileSize) {
-
-    alert("La photo ne doit pas dépasser 5 Mo.");
-
-    e.target.value = "";
-
-    return;
-
-  }
-
-
-
-  const currentUser = getStoredUser();
-
-  const currentUserId = currentUser?._id ? String(currentUser._id) : "";
-
-
-
-  if (!currentUserId || !isValidObjectId(currentUserId)) {
-
-    removeStoredUser();
-
-    window.location.href = "/login";
-
-    return;
-
-  }
-
-
-
-
-
-
-
-  const reader =
-
-
-
-    new FileReader();
-
-
-
-
-
-
-
-  reader.onloadend =
-
-
-
-    async () => {
-
-
-
-
-
-
-
-      try {
-
-
-
-
-
-
-
-        setProfileImage(
-
-
-
-          reader.result
-
-
-
-        );
-
-
-
-
-
-
-
-        await api.put(
-
-
-
-
-
-
-
-          `/users/${userId}/avatar`,
-
-
-
-
-
-
-
-          {
-
-
-
-            avatar:
-
-
-
-              reader.result,
-
-
-
-          }
-
-
-
-
-
-
-
-        );
-
-
-
-
-
-
-
-      } catch (err) {
-
-
-
-
-
-
-
-        console.log(err);
-
-
-
-
-
-
-
+    const input = e.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+
+    const allowedTypes = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+    const maxFileSize = 5 * 1024 * 1024;
+
+    if (!allowedTypes.includes(file.type)) {
+      alert("Format d’image non autorisé. Utilisez JPG, PNG, WEBP ou GIF.");
+      input.value = "";
+      return;
+    }
+
+    if (file.size > maxFileSize) {
+      alert("La photo ne doit pas dépasser 5 Mo.");
+      input.value = "";
+      return;
+    }
+
+    const currentUser = getStoredUser();
+    const currentUserId = currentUser?._id ? String(currentUser._id) : "";
+
+    if (!currentUserId || !isValidObjectId(currentUserId) || currentUserId !== userId) {
+      removeStoredUser();
+      window.location.replace("/login");
+      input.value = "";
+      return;
+    }
+
+    try {
+      const compressedAvatar = await compressProfileImage(file);
+      const saved = await api.put(`/users/${userId}/avatar`, {
+        avatar: compressedAvatar,
+      });
+
+      // N'afficher la nouvelle photo qu'après confirmation du serveur.
+      let confirmedAvatar = saved?.data?.avatar;
+      if (typeof confirmedAvatar !== "string" || !confirmedAvatar) {
+        const refreshed = await api.get(`/users/${userId}`);
+        confirmedAvatar = refreshed?.data?.avatar;
       }
 
+      if (typeof confirmedAvatar !== "string" || !confirmedAvatar) {
+        throw new Error("Le serveur n'a pas confirmé l'enregistrement de la photo.");
+      }
 
-
-
-
-
-
-    };
-
-
-
-
-
-
-
-  reader.readAsDataURL(
-
-
-
-    file
-
-
-
-  );
-
-
-
-
-
-
-
-}}
+      setProfileImage(confirmedAvatar);
+      alert("Photo de profil enregistrée avec succès.");
+    } catch (err) {
+      console.error("Erreur d'enregistrement de l'avatar :", err);
+      alert(
+        err?.response?.data?.message ||
+        err?.message ||
+        "Impossible d'enregistrer la photo. Réessayez."
+      );
+    } finally {
+      input.value = "";
+    }
+  }}
 
 
 
@@ -2696,39 +2477,42 @@ return (
 
 
 
-    <FaCheckCircle
-
-
-
+    <span
+      title="Compte vérifié par KONAN SHOPPING"
+      aria-label="Compte vérifié"
+      role="img"
       style={{
-
-
-
-        color: "#22c55e",
-
-
-
-        fontSize: "15px",
-
-
-
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        width: "19px",
+        height: "19px",
         flexShrink: 0,
-
-
-
-        filter:
-
-
-
-          "drop-shadow(0 2px 6px rgba(34,197,94,0.35))",
-
-
-
+        filter: "drop-shadow(0 1px 2px rgba(0,0,0,0.18))",
+        verticalAlign: "middle",
       }}
-
-
-
-    />
+    >
+      <svg
+        viewBox="0 0 24 24"
+        width="19"
+        height="19"
+        aria-hidden="true"
+        style={{ display: "block" }}
+      >
+        <path
+          fill="#1877F2"
+          d="M12 1.1l2.15 1.52 2.62-.1 1.2 2.34 2.43 1 .1 2.62L22 12l-1.5 2.15.1 2.62-2.34 1.2-1 2.43-2.62.1L12 22l-2.15-1.5-2.62.1-1.2-2.34-2.43-1-.1-2.62L2 12l1.5-2.15-.1-2.62 2.34-1.2 1-2.43 2.62-.1L12 1.1z"
+        />
+        <path
+          d="m7.6 12.2 2.8 2.8 6-6"
+          fill="none"
+          stroke="#fff"
+          strokeWidth="2.1"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </span>
 
 
 
@@ -7253,89 +7037,17 @@ return (
 
 
        onClick={async () => {
-
-
-
-
-
-
-
   try {
-
-
-
-
-
-
-
+    await api.put(`/users/${userId}/avatar`, { avatar: "" });
     setProfileImage("");
-
-
-
-
-
-
-
-    await api.put(
-
-
-
-      `/users/${userId}/avatar`,
-
-
-
-      {
-
-
-
-        avatar: "",
-
-
-
-      }
-
-
-
-    );
-
-
-
-
-
-
-
     setShowPhotoModal(false);
-
-
-
-
-
-
-
   } catch (err) {
-
-
-
-
-
-
-
-    console.log(err);
-
-
-
-
-
-
-
+    console.error("Erreur de suppression de l'avatar :", err);
+    alert(
+      err?.response?.data?.message ||
+      "Impossible de supprimer la photo. Réessayez."
+    );
   }
-
-
-
-
-
-
-
 }}
 
 

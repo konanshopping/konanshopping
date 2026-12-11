@@ -4354,7 +4354,7 @@ app.post("/favorites", async (req, res) => {
     const userId =
       req.admin?.role === "admin"
         ? requestedUserId
-        : String(req.user?.sub || "").trim();
+        : String(req.user?.sub || req.user?.id || "").trim();
 
     const { productId } = req.body;
 
@@ -4497,7 +4497,7 @@ app.post("/cart", async (req, res) => {
     const userId =
       req.admin?.role === "admin"
         ? requestedUserId
-        : String(req.user?.sub || "").trim();
+        : String(req.user?.sub || req.user?.id || "").trim();
 
     const { productId, quantity } = req.body;
 
