@@ -501,73 +501,118 @@ const authHeaders = {};
 const favoritesKey =
   `favorites_${clientId}`;
 
-// À la connexion, fusionner les données invitées vers le compte.
-// Le localStorage ne sert qu'à conserver le panier/favoris de l'interface.
-// Le backend doit toujours vérifier la session pour toute opération sensible.
+// Synchronisation du panier connecté avec MongoDB.
+// Le serveur reste la source de vérité ; le panier invité est fusionné une seule
+// fois et n'est supprimé qu'après confirmation de l'enregistrement serveur.
 useEffect(() => {
   if (!authenticated || role !== "user" || !currentClient?._id) return;
 
+  let cancelled = false;
+  const accountId = String(currentClient._id);
+  const accountCartKey = `cart_${accountId}`;
+  const accountFavoritesKey = `favorites_${accountId}`;
   const guestId = (() => {
     try { return localStorage.getItem("guestId"); } catch { return null; }
   })();
-  if (!guestId || guestId === currentClient._id) return;
+  const guestCartKey = guestId ? `cart_${guestId}` : null;
+  const guestFavoritesKey = guestId ? `favorites_${guestId}` : null;
 
-  const guestCartKey = `cart_${guestId}`;
-  const accountCartKey = `cart_${currentClient._id}`;
-  const guestFavoritesKey = `favorites_${guestId}`;
-  const accountFavoritesKey = `favorites_${currentClient._id}`;
+  const syncAccount = async () => {
+    try {
+      // Lecture protégée : le backend contrôle que le cookie correspond au compte.
+      const response = await axios.get(
+        `https://konanshopping.com/api/cart/${encodeURIComponent(accountId)}`,
+        { withCredentials: true }
+      );
+      if (cancelled) return;
 
-  const guestCart = readSafeArray(guestCartKey);
-  const accountCart = readSafeArray(accountCartKey);
-  const mergedCartMap = new Map();
+      const serverRows = Array.isArray(response.data) ? response.data : [];
+      const serverCart = serverRows.map((row) => {
+        const product = row?.productId && typeof row.productId === "object"
+          ? row.productId : null;
+        if (!product?._id) return null;
+        return { ...product, quantity: Math.max(1, Math.min(100, Number(row.quantity) || 1)) };
+      }).filter(Boolean);
 
-  for (const item of accountCart) {
-    if (item?._id) mergedCartMap.set(item._id, { ...item, quantity: Math.max(1, Number(item.quantity) || 1) });
-  }
-  for (const item of guestCart) {
-    if (!item?._id) continue;
-    const previous = mergedCartMap.get(item._id);
-    mergedCartMap.set(item._id, {
-      ...(previous || {}),
-      ...item,
-      quantity: Math.min(99, (previous?.quantity || 0) + Math.max(1, Number(item.quantity) || 1))
-    });
-  }
+      const localAccountCart = readSafeArray(accountCartKey);
+      const guestCart = guestCartKey ? readSafeArray(guestCartKey) : [];
+      const migrationKey = guestId ? `cartMerged_${accountId}_${guestId}` : null;
+      const guestAlreadyMerged = migrationKey ? localStorage.getItem(migrationKey) === "1" : true;
+      const merged = new Map();
+      for (const item of serverCart) merged.set(String(item._id), item);
+      // Récupère les éventuels articles locaux historiques sans additionner
+      // une seconde fois les quantités déjà présentes dans MongoDB.
+      for (const item of localAccountCart) {
+        if (!item?._id) continue;
+        const id = String(item._id);
+        const previous = merged.get(id);
+        const localQuantity = Math.max(1, Number(item.quantity) || 1);
+        merged.set(id, previous
+          ? { ...item, ...previous, quantity: Math.max(localQuantity, Number(previous.quantity) || 1) }
+          : { ...item, quantity: localQuantity });
+      }
+      if (!guestAlreadyMerged) {
+        for (const item of guestCart) {
+          if (!item?._id) continue;
+          const id = String(item._id);
+          const previous = merged.get(id);
+          merged.set(id, {
+            ...(previous || {}), ...item,
+            quantity: Math.min(100, (Number(previous?.quantity) || 0) + Math.max(1, Number(item.quantity) || 1))
+          });
+        }
+      }
+      const mergedCart = [...merged.values()];
 
-  const mergedCart = [...mergedCartMap.values()];
-  const mergedFavorites = normalizeProductList([
-    ...readSafeArray(accountFavoritesKey),
-    ...readSafeArray(guestFavoritesKey)
-  ]);
+      // Le marqueur évite de fusionner à nouveau le même panier invité.
+      if (migrationKey && !guestAlreadyMerged) localStorage.setItem(migrationKey, "1");
+      // Écrit des quantités absolues (pas des incréments) : réessayer est sans doublon.
+      await axios.post(
+        "https://konanshopping.com/api/cart-sync",
+        { items: mergedCart.map((item) => ({ productId: String(item._id), quantity: Math.max(1, Math.min(100, Number(item.quantity) || 1)) })) },
+        { withCredentials: true }
+      );
+      if (cancelled) return;
 
-  try {
-    localStorage.setItem(accountCartKey, JSON.stringify(mergedCart));
-    localStorage.setItem(accountFavoritesKey, JSON.stringify(mergedFavorites));
-    localStorage.removeItem(guestCartKey);
-    localStorage.removeItem(guestFavoritesKey);
-  } catch (error) {
-    console.warn("Fusion locale panier/favoris impossible :", error);
-  }
+      const mergedFavorites = normalizeProductList([
+        ...readSafeArray(accountFavoritesKey),
+        ...(guestFavoritesKey ? readSafeArray(guestFavoritesKey) : [])
+      ]);
+      localStorage.setItem(accountCartKey, JSON.stringify(mergedCart));
+      localStorage.setItem(`checkoutCart_${accountId}`, JSON.stringify(mergedCart));
+      localStorage.setItem("cartCount", String(mergedCart.reduce((sum, item) => sum + Math.max(1, Number(item.quantity) || 1), 0)));
+      localStorage.setItem(accountFavoritesKey, JSON.stringify(mergedFavorites));
+      if (guestCartKey) {
+        localStorage.removeItem(guestCartKey);
+        localStorage.removeItem(`checkoutCart_${guestId}`);
+      }
+      if (guestFavoritesKey) localStorage.removeItem(guestFavoritesKey);
 
-  setCart(mergedCart);
-  setLikedProducts(mergedFavorites.map((item) => item._id));
-  setFavoritesCount(mergedFavorites.length);
-  window.dispatchEvent(new Event("cartUpdated"));
-  window.dispatchEvent(new Event("favoritesUpdated"));
+      setCart(mergedCart);
+      setLikedProducts(mergedFavorites.map((item) => item._id));
+      setFavoritesCount(mergedFavorites.length);
+      window.dispatchEvent(new Event("cartUpdated"));
+      window.dispatchEvent(new Event("favoritesUpdated"));
 
-  // Synchroniser les favoris sur le serveur, sans faire confiance à un userId fourni.
-  Promise.allSettled(
-    mergedFavorites.map((product) =>
-      axios.post(
+      // Les favoris gardent leur endpoint et leur comportement existants.
+      await Promise.allSettled(mergedFavorites.map((product) => axios.post(
         "https://konanshopping.com/api/favorites",
         { productId: product._id },
         { withCredentials: true }
-      )
-    )
-  ).then(() => {
-    // Le backend est la source de vérité pour les favoris des comptes connectés.
-  });
+      )));
+    } catch (error) {
+      // Si le serveur a refusé la synchronisation, autoriser une nouvelle tentative.
+      if (guestId) {
+        try { localStorage.removeItem(`cartMerged_${accountId}_${guestId}`); } catch {}
+      }
+      console.warn("Synchronisation du panier MongoDB impossible ; données locales conservées :", error);
+    }
+  };
+
+  syncAccount();
+  return () => { cancelled = true; };
 }, [authenticated, role, currentClient?._id]);
+
 
 const [likedProducts, setLikedProducts] =
   useState([]);
@@ -897,6 +942,26 @@ useState([]);
     return readSafeArray(`cart_${clientId}`);
   });
 
+  // Le badge et le panier de l'accueil suivent les changements effectués
+  // depuis Boutique ou Checkout, y compris dans un autre onglet.
+  useEffect(() => {
+    const refreshCart = () => {
+      const activeClientId = getClientStorageId(currentClient);
+      const nextCart = readSafeArray(`cart_${activeClientId}`);
+      setCart((previous) =>
+        JSON.stringify(previous) === JSON.stringify(nextCart) ? previous : nextCart
+      );
+    };
+
+    refreshCart();
+    window.addEventListener("cartUpdated", refreshCart);
+    window.addEventListener("storage", refreshCart);
+    return () => {
+      window.removeEventListener("cartUpdated", refreshCart);
+      window.removeEventListener("storage", refreshCart);
+    };
+  }, [currentClient?._id]);
+
  const [search, setSearch] = useState("");
 const [searchQuery, setSearchQuery] = useState("");
 const [searchClicked, setSearchClicked] = useState(false);
@@ -1213,7 +1278,7 @@ useEffect(() => {
 
     "cartCount",
 
-    updatedCart.length
+    updatedCart.reduce((sum, item) => sum + Math.max(1, Number(item.quantity) || 1), 0)
 
   );
 

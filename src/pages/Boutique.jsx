@@ -148,6 +148,12 @@ const normalizeCart = (items) => {
   return [...byId.values()];
 };
 
+const getCartTotalQuantity = (items) =>
+  (Array.isArray(items) ? items : []).reduce(
+    (total, item) => total + Math.max(1, Math.floor(Number(item?.quantity) || 1)),
+    0
+  );
+
 const normalizeFavorites = (items) => {
   const byId = new Map();
   for (const item of Array.isArray(items) ? items : []) {
@@ -228,6 +234,12 @@ const selectedBrand =
   const [viewportWidth, setViewportWidth] = useState(
     () => typeof window !== "undefined" ? window.innerWidth : 1024
   );
+  const [isCartSectionVisible, setIsCartSectionVisible] = useState(false);
+  const [isHeaderFullyVisible, setIsHeaderFullyVisible] = useState(false);
+  const [floatingCartPosition, setFloatingCartPosition] = useState(null);
+  const [floatingCartDrag, setFloatingCartDrag] = useState(null);
+  const [floatingCartWasDragged, setFloatingCartWasDragged] = useState(false);
+  const [floatingCartAnimationKey, setFloatingCartAnimationKey] = useState(0);
 
   useEffect(() => {
     const updateViewportWidth = () => setViewportWidth(window.innerWidth);
@@ -390,6 +402,89 @@ useEffect(() => {
 
 const [wishlist, setWishlist] = useState(() => readSafeArray(`favorites_${getClientStorageId()}`));
 const [cart, setCart] = useState(() => normalizeCart(readSafeArray(`cart_${getClientStorageId()}`)));
+// Empêche toute écriture prématurée avant la récupération du panier serveur.
+const [cartSyncReady, setCartSyncReady] = useState(() => !readStoredUser()?._id);
+
+  // Relance l’animation après 3 minutes de défilement actif.
+  // Une pause de plus de 1,5 seconde interrompt le décompte.
+  useEffect(() => {
+    if (!cart.length || isCartSectionVisible || isHeaderFullyVisible) return undefined;
+
+    let repeatTimer = null;
+    let inactivityTimer = null;
+    let scrollingSessionActive = false;
+
+    const startRepeatTimer = () => {
+      if (repeatTimer) window.clearTimeout(repeatTimer);
+      repeatTimer = window.setTimeout(() => {
+        setFloatingCartAnimationKey((key) => key + 1);
+        if (scrollingSessionActive) startRepeatTimer();
+      }, 180000);
+    };
+
+    const handleScroll = () => {
+      if (!scrollingSessionActive) {
+        scrollingSessionActive = true;
+        startRepeatTimer();
+      }
+      if (inactivityTimer) window.clearTimeout(inactivityTimer);
+      inactivityTimer = window.setTimeout(() => {
+        scrollingSessionActive = false;
+        if (repeatTimer) window.clearTimeout(repeatTimer);
+        repeatTimer = null;
+      }, 1500);
+    };
+
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", handleScroll);
+      if (repeatTimer) window.clearTimeout(repeatTimer);
+      if (inactivityTimer) window.clearTimeout(inactivityTimer);
+    };
+  }, [cart.length, isCartSectionVisible, isHeaderFullyVisible]);
+
+
+  // Le raccourci est masqué lorsque Mon Panier OU tout le header est visible.
+  useEffect(() => {
+    if (typeof IntersectionObserver === "undefined") return undefined;
+    const cartSection = document.getElementById("section-mon-panier");
+    if (cartSection) {
+      const cartObserver = new IntersectionObserver(
+        ([entry]) => setIsCartSectionVisible(Boolean(entry?.isIntersecting)),
+        { threshold: 0.08 }
+      );
+      cartObserver.observe(cartSection);
+      // Le header est recherché par plusieurs conventions courantes afin de
+      // rester compatible avec la structure existante du site.
+      const header = document.querySelector(
+        'header, [role="banner"], .site-header, .main-header, .header, .navbar, #header, #navbar'
+      );
+      let headerObserver;
+      if (header) {
+        headerObserver = new IntersectionObserver(([entry]) => {
+          const rect = entry?.boundingClientRect;
+          const fullyInsideViewport = Boolean(
+            entry?.isIntersecting && rect && rect.top >= 0 && rect.left >= 0 &&
+            rect.bottom <= window.innerHeight && rect.right <= window.innerWidth &&
+            entry.intersectionRatio >= 0.98
+          );
+          setIsHeaderFullyVisible(fullyInsideViewport);
+        }, { threshold: [0, 0.98, 1] });
+        headerObserver.observe(header);
+      } else {
+        setIsHeaderFullyVisible(false);
+      }
+      return () => {
+        cartObserver.disconnect();
+        headerObserver?.disconnect();
+      };
+    }
+    setIsCartSectionVisible(false);
+    setIsHeaderFullyVisible(false);
+    return undefined;
+  }, [cart.length]);
+
+
   const [addFeedbackProductId, setAddFeedbackProductId] = useState(null);
 
   // Synchronisation avec l'accueil, la page favoris et les autres onglets.
@@ -591,15 +686,102 @@ const toggleWishlist = async (product) => {
  // ==============================
 
 // ==============================
+// SYNCHRONISATION DU PANIER CONNECTÉ
+// ==============================
+useEffect(() => {
+  const user = readStoredUser();
+  if (!user?._id || !isValidObjectId(user._id)) {
+    setCartSyncReady(true);
+    return undefined;
+  }
+
+  let cancelled = false;
+  const userId = user._id;
+  const guestId = getStableGuestId();
+
+  const syncAccountCart = async () => {
+    try {
+      const response = await apiClient.get(`/api/cart/${userId}`, getAuthConfig());
+      if (cancelled) return;
+
+      const serverRows = Array.isArray(response.data)
+        ? response.data
+        : Array.isArray(response.data?.cart) ? response.data.cart : [];
+      const serverCart = serverRows.map((row) => {
+        const product = row?.productId && typeof row.productId === "object"
+          ? row.productId
+          : row;
+        const productId = typeof product?._id === "string" ? product._id : null;
+        return productId ? { ...product, _id: productId, quantity: Number(row?.quantity) || 1 } : null;
+      }).filter(Boolean);
+
+      const accountLocal = normalizeCart(readSafeArray(`cart_${userId}`));
+      const guestCart = normalizeCart(readSafeArray(`cart_${guestId}`));
+      const mergedById = new Map();
+
+      // Le cache local du compte est un miroir : on conserve la plus grande
+      // quantité entre le serveur et le cache, sans additionner deux fois.
+      [...serverCart, ...accountLocal].forEach((item) => {
+        const previous = mergedById.get(item._id);
+        if (!previous || Number(item.quantity) > Number(previous.quantity)) {
+          mergedById.set(item._id, { ...(previous || {}), ...item });
+        }
+      });
+
+      // Le panier invité est ajouté une seule fois au panier du compte.
+      guestCart.forEach((item) => {
+        const previous = mergedById.get(item._id);
+        mergedById.set(item._id, {
+          ...(previous || {}),
+          ...item,
+          quantity: Math.min(99, (Number(previous?.quantity) || 0) + (Number(item.quantity) || 1)),
+        });
+      });
+
+      const mergedCart = normalizeCart([...mergedById.values()]);
+      if (cancelled) return;
+      setCart(mergedCart);
+
+      const payloadItems = mergedCart
+        .filter((item) => isValidObjectId(item._id))
+        .map((item) => ({ productId: item._id, quantity: Math.max(1, Math.min(100, Math.floor(Number(item.quantity) || 1))) }));
+
+      await apiClient.post("/api/cart-sync", { items: payloadItems }, getAuthConfig());
+      if (cancelled) return;
+
+      // On ne supprime le panier invité qu'après confirmation du serveur.
+      try {
+        localStorage.removeItem(`cart_${guestId}`);
+        localStorage.removeItem(`checkoutCart_${guestId}`);
+      } catch {}
+    } catch (error) {
+      // En cas d'échec réseau, le cache local reste intact et sera réessayé
+      // lors d'un prochain chargement ; aucune donnée locale n'est effacée.
+      console.warn("Synchronisation du panier connecté indisponible.", error);
+    } finally {
+      if (!cancelled) setCartSyncReady(true);
+    }
+  };
+
+  syncAccountCart();
+  return () => { cancelled = true; };
+}, []);
+
+// ==============================
 // SAUVEGARDE ET SYNCHRONISATION PANIER
 // ==============================
 useEffect(() => {
+  if (!cartSyncReady) return;
   const clientId = getClientStorageId();
   const normalizedCart = normalizeCart(cart);
   writeSafeJSON(`cart_${clientId}`, normalizedCart);
-  try { localStorage.setItem("cartCount", String(normalizedCart.length)); } catch {}
+  // Le checkout lit cette clé : elle doit rester synchronisée avec le panier.
+  writeSafeJSON(`checkoutCart_${clientId}`, normalizedCart);
+  try {
+    localStorage.setItem("cartCount", String(getCartTotalQuantity(normalizedCart)));
+  } catch {}
   window.dispatchEvent(new Event("cartUpdated"));
-}, [cart]);
+}, [cart, cartSyncReady]);
 
 // ==============================
 // SAUVEGARDE ET SYNCHRONISATION FAVORIS
@@ -1494,7 +1676,7 @@ const displayedProducts =
 
 
 
-        {cart.length}
+        {getCartTotalQuantity(cart)}
 
 
 
@@ -2175,7 +2357,7 @@ const displayedProducts =
     <span>
       {appliedSearch.trim()
         ? `${filteredProducts.length} résultat(s) pour « ${appliedSearch} »`
-        : "Explorez les collections KONAN SHOPPING"}
+        : "Tous vos articles seront authentiques"}
     </span>
     {(search || appliedSearch) && (
       <button
@@ -2903,6 +3085,7 @@ const displayedProducts =
 
 
 <div
+  id="section-mon-panier"
 
   onMouseEnter={(e) => {
 
@@ -2996,6 +3179,7 @@ viewportWidth < 768
 
     position: "relative",
 
+    scrollMarginTop: "110px",
 
 
     overflow: "hidden",
@@ -6878,6 +7062,201 @@ fontSize:
     </div>
 
 
+
+    {/* PANIER FLOTTANT : masqué lorsque Mon Panier est visible, déplaçable */}
+    {cart.length > 0 && !isCartSectionVisible && !isHeaderFullyVisible && (
+      <>
+        <style>{`
+          /* Le bouton reste compact au repos, s'ouvre brièvement, puis se referme. */
+          @keyframes konanCartIntro {
+            0% { width: 58px; opacity: 0; transform: translateY(12px) scale(.92); }
+            14% { opacity: 1; transform: translateY(0) scale(1); }
+            34% { width: 208px; }
+            58% { width: 208px; }
+            82% { width: 58px; }
+            100% { width: 58px; opacity: 1; transform: translateY(0) scale(1); }
+          }
+          @keyframes konanCartCopyReveal {
+            0%, 24% { opacity: 0; max-width: 0; transform: translateX(-7px); }
+            38%, 62% { opacity: 1; max-width: 130px; transform: translateX(0); }
+            80%, 100% { opacity: 0; max-width: 0; transform: translateX(-5px); }
+          }
+          @keyframes konanCartSoftGlow {
+            0%, 100% { box-shadow: 0 8px 22px rgba(15,42,92,.20), 0 2px 7px rgba(15,42,92,.10); }
+            50% { box-shadow: 0 11px 28px rgba(37,99,235,.27), 0 3px 10px rgba(15,42,92,.12); }
+          }
+          .konan-floating-cart {
+            appearance: none;
+            -webkit-appearance: none;
+            position: fixed;
+            z-index: 9999;
+            width: 58px;
+            height: 58px;
+            min-width: 58px;
+            min-height: 58px;
+            box-sizing: border-box;
+            padding: 7px;
+            border: 1px solid rgba(255,255,255,.96);
+            border-radius: 999px;
+            display: flex;
+            align-items: center;
+            justify-content: flex-start;
+            gap: 10px;
+            overflow: visible;
+            color: #142747;
+            background: linear-gradient(145deg, #fff 0%, #f1f6ff 100%);
+            box-shadow: 0 8px 22px rgba(15,42,92,.20), 0 2px 7px rgba(15,42,92,.10);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            cursor: grab;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-tap-highlight-color: transparent;
+            white-space: nowrap;
+            animation: konanCartIntro 5s cubic-bezier(.22,.8,.24,1) both, konanCartSoftGlow 4.5s ease-in-out 5.1s infinite;
+            transition: left .28s cubic-bezier(.2,.8,.2,1), right .28s cubic-bezier(.2,.8,.2,1), top .18s ease-out, box-shadow .2s ease, border-color .2s ease;
+          }
+          .konan-floating-cart:active { cursor: grabbing; }
+          .konan-floating-cart-icon {
+            position: relative;
+            width: 42px;
+            height: 42px;
+            flex: 0 0 42px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #fff;
+            border-radius: 50%;
+            background: linear-gradient(145deg, #3979ed 0%, #2056c7 58%, #173f9c 100%);
+            box-shadow: inset 0 1px 0 rgba(255,255,255,.28), 0 4px 10px rgba(29,78,216,.25);
+          }
+          .konan-floating-cart-copy {
+            display: flex;
+            flex: 0 0 auto;
+            flex-direction: column;
+            align-items: flex-start;
+            justify-content: center;
+            gap: 3px;
+            line-height: 1.1;
+            overflow: hidden;
+            max-width: 0;
+            opacity: 0;
+            animation: konanCartCopyReveal 5s cubic-bezier(.22,.8,.24,1) both;
+          }
+          .konan-floating-cart-title { color: #142747; font-size: 13px; font-weight: 800; letter-spacing: -.2px; }
+          .konan-floating-cart-subtitle { color: #718096; font-size: 10px; font-weight: 600; letter-spacing: .1px; }
+          .konan-floating-cart-count {
+            position: absolute;
+            top: -3px;
+            right: -3px;
+            min-width: 22px;
+            height: 22px;
+            padding: 0 5px;
+            box-sizing: border-box;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            border: 2px solid #fff;
+            border-radius: 999px;
+            color: #fff;
+            background: #e84b5b;
+            font-size: 10px;
+            line-height: 1;
+            font-weight: 900;
+            box-shadow: 0 2px 6px rgba(232,75,91,.24);
+          }
+          @media (max-width: 480px) {
+            .konan-floating-cart { width: 56px; height: 56px; min-width: 56px; min-height: 56px; }
+            .konan-floating-cart-icon { width: 40px; height: 40px; flex-basis: 40px; }
+            @keyframes konanCartIntro {
+              0% { width: 56px; opacity: 0; transform: translateY(12px) scale(.92); }
+              14% { opacity: 1; transform: translateY(0) scale(1); }
+              34% { width: min(208px, calc(100vw - 24px)); }
+              58% { width: min(208px, calc(100vw - 24px)); }
+              82%, 100% { width: 56px; opacity: 1; transform: translateY(0) scale(1); }
+            }
+          }
+          @media (prefers-reduced-motion: reduce) {
+            .konan-floating-cart, .konan-floating-cart-copy { animation: none !important; }
+            .konan-floating-cart-copy { max-width: 0; opacity: 0; }
+          }
+        `}</style>
+        <button
+          key={floatingCartAnimationKey}
+          type="button"
+          className="konan-floating-cart"
+          aria-label={`Revenir à Mon Panier, ${cart.reduce((sum, item) => sum + (Number(item.quantity) || 1), 0)} article(s)`}
+          title="Déplacer le panier ou revenir à Mon Panier"
+          onPointerDown={(e) => {
+            if (e.button !== undefined && e.button !== 0) return;
+            const rect = e.currentTarget.getBoundingClientRect();
+            setFloatingCartWasDragged(false);
+            setFloatingCartDrag({
+              pointerId: e.pointerId,
+              offsetX: e.clientX - rect.left,
+              offsetY: e.clientY - rect.top,
+              startX: e.clientX,
+              startY: e.clientY,
+            });
+            e.currentTarget.setPointerCapture?.(e.pointerId);
+          }}
+          onPointerMove={(e) => {
+            if (!floatingCartDrag || floatingCartDrag.pointerId !== e.pointerId) return;
+            const dx = e.clientX - floatingCartDrag.startX;
+            const dy = e.clientY - floatingCartDrag.startY;
+            if (Math.abs(dx) + Math.abs(dy) > 5) setFloatingCartWasDragged(true);
+            if (Math.abs(dx) + Math.abs(dy) > 5) {
+              const width = e.currentTarget.offsetWidth;
+              const height = e.currentTarget.offsetHeight;
+              const x = Math.max(8, Math.min(window.innerWidth - width - 8, e.clientX - floatingCartDrag.offsetX));
+              const y = Math.max(8, Math.min(window.innerHeight - height - 8, e.clientY - floatingCartDrag.offsetY));
+              // Le bouton suit réellement le pointeur pendant le glissement.
+              setFloatingCartPosition({ left: x, top: y });
+            }
+          }}
+          onPointerUp={(e) => {
+            if (floatingCartDrag?.pointerId === e.pointerId) {
+              const rect = e.currentTarget.getBoundingClientRect();
+              const dockLeft = rect.left + rect.width / 2 < window.innerWidth / 2;
+              setFloatingCartPosition({ side: dockLeft ? "left" : "right", top: rect.top });
+              setFloatingCartDrag(null);
+            }
+          }}
+          onPointerCancel={() => setFloatingCartDrag(null)}
+          onClick={() => {
+            if (floatingCartWasDragged) {
+              setFloatingCartWasDragged(false);
+              return;
+            }
+            document.getElementById("section-mon-panier")?.scrollIntoView({
+              behavior: "smooth",
+              block: "start",
+            });
+          }}
+          style={{
+            ...(floatingCartPosition
+              ? (typeof floatingCartPosition.left === "number"
+                  ? { left: floatingCartPosition.left, top: floatingCartPosition.top }
+                  : { [floatingCartPosition.side]: viewportWidth < 480 ? "8px" : "12px", top: floatingCartPosition.top })
+              : { right: viewportWidth < 480 ? "12px" : "24px", bottom: viewportWidth < 480 ? "16px" : "24px" }),
+            cursor: floatingCartDrag ? "grabbing" : "grab",
+            transition: floatingCartDrag ? "none" : undefined,
+          }}
+        >
+          <span className="konan-floating-cart-icon">
+            <FaShoppingCart size={19} />
+          </span>
+          <span className="konan-floating-cart-copy">
+            <span className="konan-floating-cart-title">Mon panier</span>
+            <span className="konan-floating-cart-subtitle">Voir ma sélection</span>
+          </span>
+          <span className="konan-floating-cart-count">
+            {cart.reduce((sum, item) => sum + (Number(item.quantity) || 1), 0)}
+          </span>
+        </button>
+      </>
+    )}
 
    </>
 

@@ -29,6 +29,94 @@ api.interceptors.response.use(
   (response) => response,
   (error) => Promise.reject(error)
 );
+
+// Identifiant stable du visiteur : conserve le même espace de panier
+// avant et après la création du compte.
+const getStableGuestId = () => {
+  try {
+    let id = localStorage.getItem("guestId");
+    if (!id || !/^guest_[a-zA-Z0-9_-]{8,100}$/.test(id)) {
+      const randomPart =
+        typeof crypto !== "undefined" && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `${Date.now()}_${Math.random().toString(36).slice(2)}`;
+      id = `guest_${randomPart}`;
+      localStorage.setItem("guestId", id);
+    }
+    return id;
+  } catch {
+    return `guest_${Date.now()}`;
+  }
+};
+
+const safeParseCart = (value) => {
+  try {
+    const parsed = JSON.parse(value || "[]");
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+// Fusionne le panier visiteur avec le panier du compte sans remplacer
+// les articles déjà présents dans le compte.
+const mergeGuestCartIntoAccount = (userId, guestId) => {
+  if (!userId || !guestId || userId === guestId) return;
+
+  const accountCartKey = `cart_${userId}`;
+  const accountCheckoutKey = `checkoutCart_${userId}`;
+  const guestCartKey = `cart_${guestId}`;
+  const guestCheckoutKey = `checkoutCart_${guestId}`;
+
+  const accountCheckout = safeParseCart(localStorage.getItem(accountCheckoutKey));
+  const accountCart = safeParseCart(localStorage.getItem(accountCartKey));
+  const guestCheckout = safeParseCart(localStorage.getItem(guestCheckoutKey));
+  const guestCart = safeParseCart(localStorage.getItem(guestCartKey));
+
+  // Les deux clés d'un même panier sont des copies synchronisées :
+  // on en choisit une seule par espace pour éviter de doubler les quantités.
+  const existingAccountCart = accountCheckout.length ? accountCheckout : accountCart;
+  const visitorCart = guestCheckout.length ? guestCheckout : guestCart;
+
+  const merged = new Map();
+
+  [...visitorCart, ...existingAccountCart].forEach((item) => {
+    if (!item || typeof item !== "object" || !/^[a-f\d]{24}$/i.test(String(item._id || ""))) {
+      return;
+    }
+
+    const id = String(item._id);
+    const previous = merged.get(id);
+    const quantity = Math.min(
+      99,
+      Math.max(1, Math.floor(Number(item.quantity) || 1))
+    );
+
+    merged.set(id, {
+      ...previous,
+      ...item,
+      quantity: Math.min(99, (previous?.quantity || 0) + quantity),
+    });
+  });
+
+  const finalCart = [...merged.values()];
+  const totalQuantity = finalCart.reduce(
+    (total, item) => total + (Number(item.quantity) || 1),
+    0
+  );
+
+  // Ne supprimer le panier invité qu'après l'écriture des deux copies du compte.
+  localStorage.setItem(accountCartKey, JSON.stringify(finalCart));
+  localStorage.setItem(accountCheckoutKey, JSON.stringify(finalCart));
+  localStorage.setItem("cartCount", String(totalQuantity));
+
+  if (visitorCart.length) {
+    localStorage.removeItem(guestCartKey);
+    localStorage.removeItem(guestCheckoutKey);
+  }
+
+  window.dispatchEvent(new Event("cartUpdated"));
+};
 function Register() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -101,6 +189,7 @@ function Register() {
     }
     try {
       setLoading(true);
+      const guestId = getStableGuestId();
       const res = await api.post("/register", {
         name: safeName,
         email: safeEmail,
@@ -129,6 +218,17 @@ function Register() {
       } catch {
         throw new Error("Impossible d'enregistrer la session.");
       }
+
+      // Après la création du compte, rattache immédiatement les articles
+      // du visiteur au nouveau compte, sans modifier l'authentification.
+      try {
+        mergeGuestCartIntoAccount(userData._id, guestId);
+      } catch (cartError) {
+        // La création du compte reste valide si le stockage du panier échoue.
+        // Les clés invitées sont conservées si la fusion n'a pas abouti.
+        console.warn("La fusion du panier invité a échoué :", cartError);
+      }
+
       toast.success("Compte créé avec succès 🚀");
       setTimeout(() => {
         window.location.href = "/account";

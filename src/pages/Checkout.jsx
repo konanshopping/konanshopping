@@ -115,6 +115,28 @@ const normalizeCart = (value) => {
     }));
 };
 
+// Le compteur représente le nombre total d'articles, pas le nombre de lignes.
+const getCartTotalQuantity = (items) =>
+  (Array.isArray(items) ? items : []).reduce(
+    (total, item) =>
+      total + Math.min(99, Math.max(1, Math.floor(Number(item?.quantity) || 1))),
+    0
+  );
+
+const mergeCarts = (...carts) => {
+  const merged = new Map();
+  carts.flat().forEach((item) => {
+    if (!item?._id) return;
+    const previous = merged.get(item._id);
+    merged.set(item._id, {
+      ...previous,
+      ...item,
+      quantity: Math.min(99, (Number(previous?.quantity) || 0) + (Number(item.quantity) || 1)),
+    });
+  });
+  return [...merged.values()];
+};
+
 axios.defaults.withCredentials = true;
 
 
@@ -274,6 +296,10 @@ const [location, setLocation] = useState(null);
 
   // Indique que le panier a terminé son chargement depuis le stockage local.
   const [cartReady, setCartReady] = useState(false);
+  // La synchronisation distante attend la lecture initiale de MongoDB.
+  // Elle n'est activée qu'après lecture du panier serveur afin d'éviter
+  // qu'un panier local vide écrase prématurément le panier MongoDB.
+  const [cartServerReady, setCartServerReady] = useState(false);
 
   const [customerName,
 
@@ -346,7 +372,8 @@ const [location, setLocation] = useState(null);
     useState(0);
 
 useEffect(() => {
-  // Priorité au panier transmis depuis la boutique, puis au panier normal.
+  // Priorité au panier du compte. À la connexion, le panier invité est
+  // fusionné une seule fois avec celui du compte pour éviter les doublons.
   const accountCartKey = `cart_${clientId}`;
   const accountCheckoutKey = `checkoutCart_${clientId}`;
   const guestCartKey = `cart_${guestId}`;
@@ -358,31 +385,28 @@ useEffect(() => {
   const guestCart = normalizeCart(safeParse(localStorage.getItem(guestCartKey), []));
   const directProduct = safeParse(localStorage.getItem(`checkoutProduct_${clientId}`), null);
 
-  let selectedCart =
-    accountCheckout.length ? accountCheckout :
-    accountCart.length ? accountCart :
-    guestCheckout.length ? guestCheckout :
-    guestCart.length ? guestCart :
-    directProduct ? normalizeCart([{ ...directProduct, quantity: 1 }]) : [];
+  const accountItems = accountCheckout.length ? accountCheckout : accountCart;
+  const guestItems = guestCheckout.length ? guestCheckout : guestCart;
+  let selectedCart = [];
 
-  // À la connexion, fusionne les articles du visiteur avec ceux du compte.
-  if (user?._id && guestId !== clientId && (guestCart.length || guestCheckout.length)) {
-    const merged = new Map();
-    [...(guestCheckout.length ? guestCheckout : guestCart), ...selectedCart].forEach((item) => {
-      const previous = merged.get(item._id);
-      merged.set(item._id, {
-        ...previous,
-        ...item,
-        quantity: Math.min(99, (previous?.quantity || 0) + (item.quantity || 1)),
-      });
-    });
-    selectedCart = [...merged.values()];
+  if (user?._id && guestId !== clientId && guestItems.length) {
+    selectedCart = mergeCarts(guestItems, accountItems);
     try {
       localStorage.setItem(accountCartKey, JSON.stringify(selectedCart));
       localStorage.setItem(accountCheckoutKey, JSON.stringify(selectedCart));
+      localStorage.removeItem(guestCartKey);
+      localStorage.removeItem(guestCheckoutKey);
     } catch (error) {
       console.warn("Impossible de synchroniser le panier local.", error);
     }
+  } else {
+    selectedCart = accountItems.length
+      ? accountItems
+      : guestItems.length
+      ? guestItems
+      : directProduct
+      ? normalizeCart([{ ...directProduct, quantity: 1 }])
+      : [];
   }
 
   setCart(selectedCart);
@@ -396,12 +420,120 @@ useEffect(() => {
     const normalized = normalizeCart(cart);
     localStorage.setItem(`cart_${clientId}`, JSON.stringify(normalized));
     localStorage.setItem(`checkoutCart_${clientId}`, JSON.stringify(normalized));
-    localStorage.setItem("cartCount", String(normalized.length));
+    localStorage.setItem("cartCount", String(getCartTotalQuantity(normalized)));
     window.dispatchEvent(new Event("cartUpdated"));
   } catch (error) {
     console.warn("La synchronisation locale du panier a échoué.", error);
   }
 }, [cart, cartReady, clientId]);
+
+// =========================
+// SYNCHRONISATION PANIER MONGODB
+// =========================
+useEffect(() => {
+  let cancelled = false;
+
+  const loadAccountCart = async () => {
+    if (!cartReady) return;
+
+    // Les visiteurs continuent à utiliser leur panier local.
+    if (!user?._id) {
+      setCartServerReady(false);
+      return;
+    }
+
+    try {
+      const response = await axios.get(
+        `https://konanshopping.com/api/cart/${encodeURIComponent(user._id)}`,
+        { withCredentials: true }
+      );
+
+      if (cancelled) return;
+
+      const serverRows = Array.isArray(response.data)
+        ? response.data
+        : Array.isArray(response.data?.cart)
+        ? response.data.cart
+        : [];
+
+      const serverItems = normalizeCart(
+        serverRows
+          .map((row) => {
+            const product =
+              row?.productId && typeof row.productId === "object"
+                ? row.productId
+                : row?.product && typeof row.product === "object"
+                ? row.product
+                : null;
+
+            if (!product?._id) return null;
+
+            return {
+              ...product,
+              _id: String(product._id),
+              quantity: row.quantity,
+            };
+          })
+          .filter(Boolean)
+      );
+
+      // Le miroir local et le panier serveur ne doivent pas être additionnés :
+      // on conserve la quantité la plus élevée pour chaque produit.
+      const localItems = normalizeCart(cart);
+      const byId = new Map();
+
+      [...serverItems, ...localItems].forEach((item) => {
+        const id = String(item._id);
+        const previous = byId.get(id);
+        byId.set(id, {
+          ...previous,
+          ...item,
+          quantity: Math.min(
+            99,
+            Math.max(
+              Number(previous?.quantity) || 0,
+              Number(item.quantity) || 1
+            )
+          ),
+        });
+      });
+
+      if (cancelled) return;
+      setCart([...byId.values()]);
+      setCartServerReady(true);
+    } catch (error) {
+      // Ne jamais remplacer le panier local par un panier vide en cas de panne.
+      console.warn("Lecture du panier serveur impossible ; panier local conservé.", error);
+      if (!cancelled) setCartServerReady(false);
+    }
+  };
+
+  loadAccountCart();
+  return () => {
+    cancelled = true;
+  };
+}, [cartReady, user?._id]);
+
+// Envoi des quantités exactes au serveur après lecture réussie.
+// Le backend doit toujours déduire l'identité du cookie HttpOnly.
+useEffect(() => {
+  if (!user?._id || !cartReady || !cartServerReady) return;
+
+  const items = normalizeCart(cart)
+    .filter((item) => /^[a-f\\d]{24}$/i.test(String(item._id || "")))
+    .map((item) => ({
+      productId: String(item._id),
+      quantity: Math.min(99, Math.max(1, Number(item.quantity) || 1)),
+    }));
+
+  axios.post(
+    "https://konanshopping.com/api/cart-sync",
+    { items },
+    { withCredentials: true }
+  ).catch((error) => {
+    console.warn("Synchronisation du panier MongoDB impossible.", error);
+  });
+}, [cart, cartReady, cartServerReady, user?._id]);
 
   // =========================
 
@@ -519,13 +651,7 @@ const shipping =
 
   // =====================
 
-  localStorage.setItem(
-
-    "cartCount",
-
-    updated.length
-
-  );
+  localStorage.setItem("cartCount", String(getCartTotalQuantity(updated)));
 
   // =====================
 
@@ -608,6 +734,12 @@ localStorage.setItem(
   JSON.stringify(updated)
 
 );
+
+localStorage.setItem(
+  "cartCount",
+  String(getCartTotalQuantity(updated))
+);
+window.dispatchEvent(new Event("cartUpdated"));
 
   };
 
@@ -867,6 +999,21 @@ await axios.post(
         "IwYaZmIgiiz6YIWck"
 
       );
+
+      // Après l'enregistrement confirmé de la commande, vider aussi le panier
+      // MongoDB du compte connecté. Une panne de nettoyage ne doit pas annuler
+      // une commande déjà enregistrée.
+      if (user?._id) {
+        try {
+          await axios.post(
+            "https://konanshopping.com/api/cart-sync",
+            { items: [] },
+            { withCredentials: true }
+          );
+        } catch (cartClearError) {
+          console.warn("Commande enregistrée, mais panier serveur non vidé.", cartClearError);
+        }
+      }
 
       // SUCCESS
 

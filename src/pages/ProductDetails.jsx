@@ -307,8 +307,30 @@ const clientId =
 const cartKey =
   `cart_${clientId}`;
 
+const checkoutCartKey =
+  `checkoutCart_${clientId}`;
+
 const favoritesKey =
   `favorites_${clientId}`;
+
+// Synchronise le panier ProductDetails avec App, Boutique et Checkout.
+// Le panier reste stocké localement : aucune donnée sensible ni validation
+// de commande/paiement n'est déplacée côté client.
+const saveAndSyncProductCart = (cart) => {
+  const safeCart = Array.isArray(cart) ? cart : [];
+
+  localStorage.setItem(cartKey, JSON.stringify(safeCart));
+  localStorage.setItem(checkoutCartKey, JSON.stringify(safeCart));
+
+  const totalQuantity = safeCart.reduce((total, item) => {
+    const quantity = Number(item?.quantity);
+    return total + (Number.isFinite(quantity) && quantity > 0 ? quantity : 1);
+  }, 0);
+
+  localStorage.setItem("cartCount", String(totalQuantity));
+
+  window.dispatchEvent(new Event("cartUpdated"));
+};
 
 const { id } = useParams();
 
@@ -805,7 +827,13 @@ const addToCart = () => {
 
   if (existing) {
 
-    existing.quantity += 1;
+    // Force une addition numérique même si une ancienne version du panier
+    // a enregistré quantity sous forme de chaîne de caractères.
+    const currentQuantity = Number(existing.quantity);
+    existing.quantity =
+      (Number.isFinite(currentQuantity) && currentQuantity > 0
+        ? currentQuantity
+        : 0) + 1;
 
   }
 
@@ -821,25 +849,7 @@ const addToCart = () => {
 
   }
 
-  localStorage.setItem(
-
-    cartKey,
-
-    JSON.stringify(cart)
-
-  );
-
-  localStorage.setItem(
-
-    "cartCount",
-
-    cart.length
-
-  );
-
-  window.dispatchEvent(
-    new Event("cartUpdated")
-  );
+  saveAndSyncProductCart(cart);
 
   toast.success(
     "Produit ajouté 🛒"
@@ -2219,13 +2229,14 @@ Basé sur {product.reviews?.length || 0} avis
 
 onClick={() => {
 
- const cart =
+ const storedCart = safeParse(
+  localStorage.getItem(cartKey),
+  []
+);
 
-JSON.parse(
-localStorage.getItem(
-`cart_${clientId}`
-)
-) || [];
+ const cart = Array.isArray(storedCart)
+  ? storedCart
+  : [];
 
 // CHECK EXIST
 
@@ -2253,21 +2264,9 @@ quantity: 1,
 
 }
 
-// SAVE CART
+// SAVE CART + SYNCHRONIZE WITH THE OTHER PAGES
 
-localStorage.setItem(
-
-`cart_${clientId}`,
-
-JSON.stringify(cart)
-
-);
-
-// UPDATE UI
-
-window.dispatchEvent(
-new Event("cartUpdated")
-);
+saveAndSyncProductCart(cart);
 
 // REDIRECT
 
@@ -3962,13 +3961,14 @@ wordBreak: "break-word",
 
 onClick={() => {
 
-const cart =
+const storedCart = safeParse(
+  localStorage.getItem(cartKey),
+  []
+);
 
-JSON.parse(
-localStorage.getItem(
-cartKey
-)
-) || [];
+const cart = Array.isArray(storedCart)
+  ? storedCart
+  : [];
 
 const existing =
 cart.find(
@@ -3994,17 +3994,7 @@ quantity: 1,
 
 }
 
-localStorage.setItem(
-
-cartKey,
-
-JSON.stringify(cart)
-
-);
-
-window.dispatchEvent(
-new Event("cartUpdated")
-);
+saveAndSyncProductCart(cart);
 
 toast.success(
 "Produit ajouté au panier 🛒"

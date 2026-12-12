@@ -30,6 +30,8 @@ const Driver =
 const orderRoutes =
 require("./routes/orders");
 
+const Cart = require("./models/Cart");
+
 const axios = require("axios");
 
 require("dotenv").config();
@@ -1009,6 +1011,12 @@ function securityGate(req, res, next) {
     }
   }
 
+
+  // Synchronisation du panier : réservée à une session client vérifiée.
+  // Le userId n'est jamais accepté depuis le navigateur pour cette opération.
+  if (pathName === "/cart-sync" && method === "POST") {
+    return requireUser(req, res, next);
+  }
 
   // Routes publiques nécessaires au fonctionnement de la boutique.
   const publicExact = new Set([
@@ -4483,107 +4491,170 @@ app.delete(
   }
 );
 
-app.post("/cart", async (req, res) => {
-
+// Synchronisation idempotente : définit les quantités exactes du panier connecté.
+// L'identité provient exclusivement du cookie HttpOnly vérifié par securityGate.
+app.post("/cart-sync", async (req, res) => {
   try {
-
-    const requestedUserId =
-      typeof req.body?.userId === "string"
-        ? req.body.userId.trim()
-        : "";
-
-    // Un client connecté ne peut jamais enregistrer un panier sous l'identité d'un autre.
-    // L'administrateur conserve la logique existante d'intervention sur un userId.
-    const userId =
-      req.admin?.role === "admin"
-        ? requestedUserId
-        : String(req.user?.sub || req.user?.id || "").trim();
-
-    const { productId, quantity } = req.body;
-
+    const userId = String(req.user?.sub || req.user?.id || "").trim();
     if (!userId || !mongoose.isValidObjectId(userId)) {
-      return res.status(401).json({
-        error: "Utilisateur non authentifié.",
-      });
+      return res.status(401).json({ error: "Utilisateur non authentifié." });
+    }
+    const items = req.body?.items;
+    if (!Array.isArray(items) || items.length > 500) {
+      return res.status(400).json({ error: "Contenu du panier invalide." });
     }
 
-    if (!productId || !mongoose.isValidObjectId(String(productId))) {
-      return res.status(400).json({
-        error: "Produit invalide.",
-      });
+    const normalized = new Map();
+    for (const item of items) {
+      const productId = String(item?.productId || "").trim();
+      const quantity = Number(item?.quantity);
+      if (!mongoose.isValidObjectId(productId) || !Number.isInteger(quantity) || quantity < 1 || quantity > 100) {
+        return res.status(400).json({ error: "Article ou quantité invalide." });
+      }
+      normalized.set(productId, Math.min(100, (normalized.get(productId) || 0) + quantity));
     }
 
-    const safeQuantity = Number(quantity);
-    if (!Number.isInteger(safeQuantity) || safeQuantity < 1 || safeQuantity > 100) {
-      return res.status(400).json({
-        error: "Quantité invalide.",
-      });
-    }
+    // Écritures en quantité absolue : une répétition de la requête ne double rien.
+    const operations = [...normalized.entries()].map(([productId, quantity]) => ({
+      updateOne: {
+        filter: { userId, productId },
+        update: { $set: { userId, productId, quantity } },
+        upsert: true,
+      },
+    }));
+    if (operations.length) await Cart.bulkWrite(operations, { ordered: true });
 
-    const newCart = new Cart({
+    const keepIds = [...normalized.keys()].map((id) => new mongoose.Types.ObjectId(id));
+    await Cart.deleteMany(keepIds.length
+      ? { userId, productId: { $nin: keepIds } }
+      : { userId });
 
-      userId,
-      productId,
-      quantity: safeQuantity,
-
-    });
-
-    await newCart.save();
-
-    res.json({
-      message:
-        "Produit ajouté au panier ✅"
-    });
-
+    const cart = await Cart.find({ userId }).populate("productId");
+    return res.json({ success: true, cart });
+  } catch (err) {
+    console.error("CART SYNC ERROR:", err);
+    return res.status(500).json({ error: "Erreur synchronisation panier." });
   }
-
-  catch(err){
-
-    console.log(err);
-
-    res.status(500).json({
-      error:
-        "Erreur panier"
-    });
-
-  }
-
 });
 
-app.get(
-  "/cart/:userId",
+app.post("/cart", async (req, res) => {
+  try {
+    const requestedUserId =
+      typeof req.body?.userId === "string" ? req.body.userId.trim() : "";
 
-  async (req, res) => {
+    // L'identité du client connecté vient exclusivement de la session vérifiée.
+    // Seul un administrateur peut agir sur l'identifiant fourni dans le body.
+    const userId = req.admin?.role === "admin"
+      ? requestedUserId
+      : String(req.user?.sub || req.user?.id || "").trim();
 
-    try {
+    const productId = String(req.body?.productId || "").trim();
+    const quantity = Number(req.body?.quantity);
 
-      const userId = req.params.userId;
-      if (!mongoose.Types.ObjectId.isValid(userId)) return res.status(400).json({ error: "Identifiant utilisateur invalide." });
-
-      const cart =
-        await Cart.find({
-          userId
-        }).populate(
-          "productId"
-        );
-
-      res.json(cart);
-
+    if (!userId || !mongoose.isValidObjectId(userId)) {
+      return res.status(401).json({ error: "Utilisateur non authentifié." });
+    }
+    if (!productId || !mongoose.isValidObjectId(productId)) {
+      return res.status(400).json({ error: "Produit invalide." });
+    }
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100) {
+      return res.status(400).json({ error: "Quantité invalide." });
     }
 
-    catch(err){
-
-      console.log(err);
-
-      res.status(500).json({
-        error:
-          "Erreur panier"
-      });
-
+    // Une seule ligne par couple utilisateur/produit : évite les doublons
+    // en base même si plusieurs requêtes d'ajout arrivent rapidement.
+    const existing = await Cart.findOne({ userId, productId });
+    if (existing) {
+      const nextQuantity = Math.min(100, Number(existing.quantity || 0) + quantity);
+      existing.quantity = nextQuantity;
+      await existing.save();
+      return res.json({ message: "Quantité du panier mise à jour.", cart: existing });
     }
 
+    const newCart = new Cart({ userId, productId, quantity });
+    await newCart.save();
+    return res.json({ message: "Produit ajouté au panier ✅", cart: newCart });
+  } catch (err) {
+    console.log(err);
+    return res.status(500).json({ error: "Erreur panier" });
   }
-);
+});
+
+// Lecture du panier : securityGate applique requireSelfOrAdmin("userId").
+app.get("/cart/:userId", async (req, res) => {
+  try {
+    const userId = String(req.params.userId || "").trim();
+    if (!mongoose.isValidObjectId(userId)) {
+      return res.status(400).json({ error: "Identifiant utilisateur invalide." });
+    }
+    const cart = await Cart.find({ userId }).populate("productId");
+    return res.json(cart);
+  } catch (err) {
+    console.log(err);
+    return res.status(500).json({ error: "Erreur panier" });
+  }
+});
+
+// Modification de quantité d'un article du panier.
+app.put("/cart/:userId/:productId", async (req, res) => {
+  try {
+    const userId = String(req.params.userId || "").trim();
+    const productId = String(req.params.productId || "").trim();
+    const quantity = Number(req.body?.quantity);
+
+    if (!mongoose.isValidObjectId(userId) || !mongoose.isValidObjectId(productId)) {
+      return res.status(400).json({ error: "Identifiant invalide." });
+    }
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100) {
+      return res.status(400).json({ error: "Quantité invalide." });
+    }
+
+    const updated = await Cart.findOneAndUpdate(
+      { userId, productId },
+      { $set: { quantity } },
+      { new: true, runValidators: true }
+    ).populate("productId");
+
+    if (!updated) return res.status(404).json({ error: "Article introuvable dans le panier." });
+    return res.json({ message: "Quantité mise à jour.", cart: updated });
+  } catch (err) {
+    console.log(err);
+    return res.status(500).json({ error: "Erreur mise à jour panier" });
+  }
+});
+
+// Suppression d'un seul article.
+app.delete("/cart/:userId/:productId", async (req, res) => {
+  try {
+    const userId = String(req.params.userId || "").trim();
+    const productId = String(req.params.productId || "").trim();
+    if (!mongoose.isValidObjectId(userId) || !mongoose.isValidObjectId(productId)) {
+      return res.status(400).json({ error: "Identifiant invalide." });
+    }
+
+    const result = await Cart.deleteOne({ userId, productId });
+    if (!result.deletedCount) return res.status(404).json({ error: "Article introuvable dans le panier." });
+    return res.json({ message: "Article supprimé du panier." });
+  } catch (err) {
+    console.log(err);
+    return res.status(500).json({ error: "Erreur suppression panier" });
+  }
+});
+
+// Vidage du panier d'un compte.
+app.delete("/cart/:userId", async (req, res) => {
+  try {
+    const userId = String(req.params.userId || "").trim();
+    if (!mongoose.isValidObjectId(userId)) {
+      return res.status(400).json({ error: "Identifiant utilisateur invalide." });
+    }
+    await Cart.deleteMany({ userId });
+    return res.json({ message: "Panier vidé." });
+  } catch (err) {
+    console.log(err);
+    return res.status(500).json({ error: "Erreur vidage panier" });
+  }
+});
 
 const chatRateLimiter = rateLimit({
   name: "chat",

@@ -104,6 +104,109 @@ const removeStoredUser = () => {
   }
 };
 
+// =========================================================
+// SYNCHRONISATION DU PANIER VISITEUR / COMPTE
+// Le panier reste une donnée locale : l'authentification repose
+// exclusivement sur la session serveur et le cookie HttpOnly.
+// =========================================================
+const getStableGuestId = () => {
+  try {
+    let id = localStorage.getItem("guestId");
+    if (!id || !/^guest_[a-zA-Z0-9_-]{8,100}$/.test(id)) {
+      const randomPart =
+        typeof crypto !== "undefined" && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `${Date.now()}_${Math.random().toString(36).slice(2)}`;
+      id = `guest_${randomPart}`;
+      localStorage.setItem("guestId", id);
+    }
+    return id;
+  } catch {
+    return "";
+  }
+};
+
+const safeParseCart = (value) => {
+  try {
+    const parsed = JSON.parse(value || "[]");
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+const mergeGuestCartIntoAccount = (userId, guestId) => {
+  if (
+    !isValidObjectId(String(userId || "")) ||
+    !/^guest_[a-zA-Z0-9_-]{8,100}$/.test(String(guestId || ""))
+  ) {
+    return;
+  }
+
+  try {
+    const accountCartKey = `cart_${userId}`;
+    const accountCheckoutKey = `checkoutCart_${userId}`;
+    const guestCartKey = `cart_${guestId}`;
+    const guestCheckoutKey = `checkoutCart_${guestId}`;
+
+    const accountCheckout = safeParseCart(localStorage.getItem(accountCheckoutKey));
+    const accountCart = safeParseCart(localStorage.getItem(accountCartKey));
+    const guestCheckout = safeParseCart(localStorage.getItem(guestCheckoutKey));
+    const guestCart = safeParseCart(localStorage.getItem(guestCartKey));
+
+    // Les deux clés d'un même espace sont des copies du même panier :
+    // ne prendre qu'une seule source pour éviter de doubler les quantités.
+    const existingAccountCart = accountCheckout.length ? accountCheckout : accountCart;
+    const visitorCart = guestCheckout.length ? guestCheckout : guestCart;
+
+    const merged = new Map();
+
+    [...visitorCart, ...existingAccountCart].forEach((item) => {
+      if (
+        !item ||
+        typeof item !== "object" ||
+        !isValidObjectId(String(item._id || ""))
+      ) {
+        return;
+      }
+
+      const id = String(item._id);
+      const previous = merged.get(id);
+      const quantity = Math.min(
+        99,
+        Math.max(1, Math.floor(Number(item.quantity) || 1))
+      );
+
+      merged.set(id, {
+        ...previous,
+        ...item,
+        quantity: Math.min(99, (previous?.quantity || 0) + quantity),
+      });
+    });
+
+    const finalCart = [...merged.values()];
+    const totalQuantity = finalCart.reduce(
+      (total, item) => total + (Number(item.quantity) || 1),
+      0
+    );
+
+    // Écrire les deux copies du compte avant de retirer les clés visiteur.
+    localStorage.setItem(accountCartKey, JSON.stringify(finalCart));
+    localStorage.setItem(accountCheckoutKey, JSON.stringify(finalCart));
+    localStorage.setItem("cartCount", String(totalQuantity));
+
+    if (visitorCart.length) {
+      localStorage.removeItem(guestCartKey);
+      localStorage.removeItem(guestCheckoutKey);
+    }
+
+    window.dispatchEvent(new Event("cartUpdated"));
+  } catch (error) {
+    // Une indisponibilité du stockage ne doit jamais bloquer l'accès au compte.
+    console.error("Synchronisation locale du panier impossible :", error);
+  }
+};
+
 
 
 import {
@@ -591,6 +694,14 @@ const [sessionVerified, setSessionVerified] = useState(false);
             removeStoredUser();
             if (active) window.location.replace("/login");
             return;
+          }
+
+          // La session serveur et l'identité sont confirmées avant toute fusion.
+          // Le panier visiteur est alors ajouté au panier du compte, sans toucher
+          // aux cookies, tokens, ni aux mécanismes d'authentification.
+          const guestId = getStableGuestId();
+          if (guestId) {
+            mergeGuestCartIntoAccount(String(sessionUser._id), guestId);
           }
 
           if (active) setSessionVerified(true);
