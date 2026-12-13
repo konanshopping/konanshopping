@@ -1,60 +1,67 @@
-const mongoose =
-  require("mongoose");
 
-const CartSchema =
-  new mongoose.Schema({
+const mongoose = require("mongoose");
 
-    userId: {
+const CartSchema = new mongoose.Schema({
 
-      type:
-        mongoose.Schema.Types.ObjectId,
+  userId: {
 
-      ref: "User",
+    type: mongoose.Schema.Types.ObjectId,
 
-      required: true,
+    ref: "User",
 
-    },
+    required: true,
 
-    productId: {
+  },
 
-      type:
-        mongoose.Schema.Types.ObjectId,
+  productId: {
 
-      ref: "Product",
+    type: mongoose.Schema.Types.ObjectId,
 
-      required: true,
+    ref: "Product",
 
-    },
+    required: true,
 
-    quantity: {
+  },
 
-      type: Number,
+  quantity: {
 
-      required: true,
+    type: Number,
 
-      min: 1,
+    required: true,
 
-      max: 100,
+    min: 1,
 
-      validate: {
+    max: 100,
 
-        validator: Number.isInteger,
+    validate: {
 
-        message:
-          "La quantité doit être un nombre entier.",
+      validator: Number.isInteger,
 
-      },
+      message: "La quantité doit être un nombre entier.",
 
     },
 
-  }, {
+  },
 
-    timestamps: true,
+}, {
 
-  });
+  timestamps: true,
 
-module.exports =
-  mongoose.model(
-    "Cart",
-    CartSchema
-  );
+});
+
+// Empêche les doublons pour un même utilisateur et un même produit.
+CartSchema.index(
+  {
+    userId: 1,
+    productId: 1,
+  },
+  {
+    unique: true,
+    name: "unique_user_product_cart",
+  }
+);
+
+module.exports = mongoose.model(
+  "Cart",
+  CartSchema
+);

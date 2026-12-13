@@ -4561,19 +4561,53 @@ app.post("/cart", async (req, res) => {
       return res.status(400).json({ error: "Quantité invalide." });
     }
 
-    // Une seule ligne par couple utilisateur/produit : évite les doublons
-    // en base même si plusieurs requêtes d'ajout arrivent rapidement.
+    // Une seule ligne par couple utilisateur/produit.
+    // La mise à jour atomique évite de perdre des ajouts lorsque plusieurs
+    // requêtes arrivent en même temps. La quantité reste plafonnée à 100.
     const existing = await Cart.findOne({ userId, productId });
-    if (existing) {
-      const nextQuantity = Math.min(100, Number(existing.quantity || 0) + quantity);
-      existing.quantity = nextQuantity;
-      await existing.save();
-      return res.json({ message: "Quantité du panier mise à jour.", cart: existing });
+
+    const incrementPipeline = [
+      {
+        $set: {
+          userId: new mongoose.Types.ObjectId(userId),
+          productId: new mongoose.Types.ObjectId(productId),
+          quantity: {
+            $min: [
+              100,
+              { $add: [{ $ifNull: ["$quantity", 0] }, quantity] },
+            ],
+          },
+        },
+      },
+    ];
+
+    let updatedCart;
+    try {
+      updatedCart = await Cart.findOneAndUpdate(
+        { userId, productId },
+        incrementPipeline,
+        { new: true, upsert: true }
+      );
+    } catch (updateError) {
+      // Deux premières insertions simultanées peuvent se rencontrer sur
+      // l'index unique : si l'autre requête a créé la ligne, on incrémente
+      // alors cette ligne existante au lieu de renvoyer une erreur.
+      if (updateError?.code !== 11000) throw updateError;
+
+      updatedCart = await Cart.findOneAndUpdate(
+        { userId, productId },
+        incrementPipeline,
+        { new: true, upsert: false }
+      );
+      if (!updatedCart) throw updateError;
     }
 
-    const newCart = new Cart({ userId, productId, quantity });
-    await newCart.save();
-    return res.json({ message: "Produit ajouté au panier ✅", cart: newCart });
+    return res.json({
+      message: existing
+        ? "Quantité du panier mise à jour."
+        : "Produit ajouté au panier ✅",
+      cart: updatedCart,
+    });
   } catch (err) {
     console.log(err);
     return res.status(500).json({ error: "Erreur panier" });

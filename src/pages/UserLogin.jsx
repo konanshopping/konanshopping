@@ -9,8 +9,10 @@ import {
   FaUserPlus,
   FaShieldAlt,
   FaHeadset,
+  FaCheckCircle,
+  FaExclamationCircle,
+  FaTimes,
 } from "react-icons/fa";
-import { toast } from "react-toastify";
 
 // ======================================================
 // 🔐 AUTHENTIFICATION — LOGIQUE BACKEND CONSERVÉE
@@ -47,56 +49,8 @@ const api = axios.create({
 });
 
 // ======================================================
-// 🔔 NOTIFICATIONS PROFESSIONNELLES
-// Nécessite le ToastContainer react-toastify déjà présent
-// dans l'application.
+// 🔔 NOTIFICATIONS INTÉGRÉES — sans dépendance Toastify
 // ======================================================
-
-const toastStyle = {
-  borderRadius: "14px",
-  padding: "14px 16px",
-  fontFamily:
-    'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
-  fontSize: "14px",
-  fontWeight: 600,
-  boxShadow: "0 12px 35px rgba(15, 23, 42, 0.14)",
-};
-
-const toastOptions = {
-  position: "top-center",
-  autoClose: 3800,
-  hideProgressBar: false,
-  closeOnClick: true,
-  pauseOnHover: true,
-  draggable: true,
-  theme: "light",
-};
-
-const notifySuccess = (message) => {
-  toast.dismiss();
-  toast.success(message, {
-    ...toastOptions,
-    style: {
-      ...toastStyle,
-      color: "#166534",
-      background: "#f0fdf4",
-      border: "1px solid #bbf7d0",
-    },
-  });
-};
-
-const notifyError = (message) => {
-  toast.dismiss();
-  toast.error(message, {
-    ...toastOptions,
-    style: {
-      ...toastStyle,
-      color: "#991b1b",
-      background: "#fff7f7",
-      border: "1px solid #fecaca",
-    },
-  });
-};
 
 function UserLogin() {
   const [email, setEmail] = useState("");
@@ -104,6 +58,13 @@ function UserLogin() {
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [introVisible, setIntroVisible] = useState(true);
+  const [notification, setNotification] = useState(null);
+
+  const notifySuccess = (message) =>
+    setNotification({ type: "success", message });
+
+  const notifyError = (message) =>
+    setNotification({ type: "error", message });
 
   // Intro visuelle uniquement : elle ne touche pas au processus de connexion.
   useEffect(() => {
@@ -119,6 +80,13 @@ function UserLogin() {
 
     return () => window.clearTimeout(introTimer);
   }, []);
+
+  // Fermeture automatique avec nettoyage du timer entre deux notifications.
+  useEffect(() => {
+    if (!notification) return undefined;
+    const timer = window.setTimeout(() => setNotification(null), 4600);
+    return () => window.clearTimeout(timer);
+  }, [notification]);
 
   const login = async () => {
     if (loading) return;
@@ -178,19 +146,9 @@ function UserLogin() {
         }, 1500);
       }
     } catch (err) {
-      const serverMessage =
-        typeof err?.response?.data?.message === "string"
-          ? err.response.data.message.trim()
-          : "";
-
-      const networkMessage =
-        !err?.response && err?.message
-          ? "Impossible de joindre le serveur. Vérifiez votre connexion."
-          : "";
-
-      notifyError(
-        serverMessage || networkMessage || "Erreur de connexion. Réessayez."
-      );
+      // Réponse volontairement générique : ne révèle ni l'existence d'un compte,
+      // ni le détail du refus, ni les messages internes du serveur.
+      notifyError("Connexion impossible. Vérifiez vos informations et réessayez.");
     } finally {
       setLoading(false);
     }
@@ -203,6 +161,30 @@ function UserLogin() {
 
   return (
     <main className="ks-login-page">
+      {notification && (
+        <div
+          className={`ks-notification ks-notification-${notification.type}`}
+          role={notification.type === "error" ? "alert" : "status"}
+          aria-live={notification.type === "error" ? "assertive" : "polite"}
+        >
+          <span className="ks-notification-icon" aria-hidden="true">
+            {notification.type === "success" ? <FaCheckCircle /> : <FaExclamationCircle />}
+          </span>
+          <span className="ks-notification-content">
+            <strong>{notification.type === "success" ? "Connexion réussie" : "Une erreur est survenue"}</strong>
+            <span>{notification.message}</span>
+          </span>
+          <button
+            type="button"
+            className="ks-notification-close"
+            onClick={() => setNotification(null)}
+            aria-label="Fermer la notification"
+          >
+            <FaTimes />
+          </button>
+          <span className="ks-notification-progress" />
+        </div>
+      )}
 
       {introVisible && (
         <div className="ks-intro" role="status" aria-label="Bienvenue chez Konan Shopping">
@@ -330,26 +312,26 @@ function UserLogin() {
               />
               <span className="ks-login-brand-label">KONAN SHOPPING CAMEROUN</span>
               <h2>
-                Le shopping,
+                Le choix juste.
                 <br />
-                en toute <span>simplicité.</span>
+                Le style <span>assumé.</span>
               </h2>
               <p>
-                Retrouvez vos articles préférés, suivez vos commandes et
-                profitez d'une expérience d'achat pensée pour vous.
+                Mode, sneakers et essentiels du quotidien. Découvrez une sélection
+                soignée, commandez en quelques instants et recevez partout au Cameroun.
               </p>
 
               <div className="ks-login-showcase">
                 <div className="ks-login-showcase-top">
                   <span className="ks-login-showcase-dot" />
-                  <span>SÉLECTION KONAN SHOPPING</span>
+                  <span>LA SÉLECTION</span>
                   <span className="ks-login-showcase-line" />
                 </div>
                 <div className="ks-login-showcase-content">
                   <div className="ks-login-showcase-mark">KS</div>
                   <div>
-                    <strong>Votre style. Votre univers.</strong>
-                    <small>Mode • Sneakers • Accessoires</small>
+                    <strong>Des pièces qui vous ressemblent.</strong>
+                    <small>Mode · Sneakers · Accessoires</small>
                   </div>
                   <span className="ks-login-showcase-arrow">↗</span>
                 </div>
@@ -371,7 +353,7 @@ function UserLogin() {
                   </span>
                   <span>
                     <strong>À votre écoute</strong>
-                    <small>Une équipe à votre service</small>
+                    <small>Un accompagnement à chaque étape</small>
                   </span>
                 </div>
               </div>
@@ -388,12 +370,11 @@ function UserLogin() {
               </div>
               <span className="ks-login-eyebrow">
                 <span />
-                ESPACE CLIENT
+                KONAN SHOPPING
               </span>
-              <h1 id="ks-login-title">Heureux de vous revoir.</h1>
+              <h1 id="ks-login-title">Votre espace, à portée de main.</h1>
               <p>
-                Connectez-vous pour accéder à votre compte et retrouver votre
-                expérience Konan Shopping.
+                Connectez-vous pour retrouver vos commandes et continuer vos achats.
               </p>
             </header>
 
@@ -525,7 +506,7 @@ function UserLogin() {
 
             <footer className="ks-login-footer">
               <span>© 2026 Konan Shopping Cameroun</span>
-              <span>Une expérience d'achat simple et fiable.</span>
+              <span>Le style, simplement.</span>
             </footer>
           </div>
         </div>
@@ -726,7 +707,7 @@ function UserLogin() {
           animation: ks-intro-card-form .75s cubic-bezier(.16,1,.3,1) 2.45s forwards;
         }
         .ks-intro-card-brand { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; color: #174eaa; font-size: 9px; font-weight: 900; letter-spacing: .1em; }
-        .ks-intro-card-brand img { width: 25px; height: 25px; border-radius: 7px; object-fit: contain; }
+        .ks-intro-card-brand img { width: 25px; height: 25px; border-radius: 50%; object-fit: contain; }
         .ks-intro-login-card > strong { color: #0c2140; font-size: 15px; font-weight: 850; }
         .ks-intro-login-card > small { margin-top: -5px; color: #8090a5; font-size: 8px; }
         .ks-intro-card-field {
@@ -852,9 +833,9 @@ function UserLogin() {
         .ks-login-brand-panel::after { width: 340px; height: 340px; right: -230px; bottom: -110px; }
         .ks-login-brand-inner, .ks-login-brand-footer { position: relative; z-index: 1; }
         .ks-login-brand-logo {
-          display: block; width: 92px; height: 92px; margin-bottom: 42px; padding: 7px;
-          border: 1px solid rgba(255,255,255,.8); border-radius: 24px; background: #fff;
-          object-fit: contain; box-shadow: 0 15px 34px rgba(0,0,0,.18);
+          display: block; width: 82px; height: 82px; margin-bottom: 34px; padding: 5px;
+          border: 1px solid rgba(255,255,255,.72); border-radius: 50%; background: #fff;
+          object-fit: contain; box-shadow: 0 10px 26px rgba(0,0,0,.16);
         }
         .ks-login-brand-label {
           display: block; margin-bottom: 17px; color: #bcd6ff; font-size: 10px;
@@ -1236,6 +1217,65 @@ function UserLogin() {
           .ks-intro-cart { transform: translateX(-50%) scale(.76); }
           .ks-intro-copy { margin-top: 0; }
         }
+        /* Notifications natives à la page : lisibles, accessibles et adaptées à iOS */
+        .ks-notification {
+          position: fixed;
+          z-index: 10001;
+          top: max(18px, env(safe-area-inset-top));
+          left: 50%;
+          display: flex;
+          align-items: center;
+          gap: 13px;
+          width: min( min( calc(100vw - 32px), 460px), 460px);
+          min-height: 76px;
+          padding: 15px 48px 15px 16px;
+          overflow: hidden;
+          border: 1px solid rgba(255,255,255,.78);
+          border-radius: 18px;
+          background: rgba(255,255,255,.97);
+          box-shadow: 0 18px 55px rgba(12,35,70,.19), 0 3px 12px rgba(12,35,70,.08);
+          color: #172b49;
+          font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+          transform: translateX(-50%);
+          animation: ks-notification-in .32s cubic-bezier(.2,.8,.2,1) both;
+          -webkit-backdrop-filter: blur(18px);
+          backdrop-filter: blur(18px);
+          box-sizing: border-box;
+        }
+        .ks-notification-success { border-left: 4px solid #16a36a; }
+        .ks-notification-error { border-left: 4px solid #dc4654; }
+        .ks-notification-icon {
+          display: grid; flex: 0 0 40px; width: 40px; height: 40px;
+          place-items: center; border-radius: 13px; font-size: 19px;
+        }
+        .ks-notification-success .ks-notification-icon { color: #118456; background: #e8f8f0; }
+        .ks-notification-error .ks-notification-icon { color: #c93648; background: #fff0f1; }
+        .ks-notification-content { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 4px; }
+        .ks-notification-content strong { font-size: 13px; font-weight: 800; letter-spacing: -.01em; }
+        .ks-notification-content > span { color: #64748b; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+        .ks-notification-close {
+          position: absolute; top: 9px; right: 9px; display: grid; width: 30px; height: 30px;
+          place-items: center; border: 0; border-radius: 9px; background: transparent;
+          color: #8492a6; cursor: pointer; -webkit-tap-highlight-color: transparent;
+        }
+        .ks-notification-close:focus-visible { outline: 2px solid #397fe5; outline-offset: 2px; }
+        .ks-notification-progress {
+          position: absolute; right: 0; bottom: 0; left: 0; height: 3px;
+          background: currentColor; opacity: .12; transform-origin: left;
+          animation: ks-notification-life 4.6s linear forwards;
+        }
+        @keyframes ks-notification-in {
+          from { opacity: 0; transform: translate(-50%, -12px) scale(.98); }
+          to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+        }
+        @keyframes ks-notification-life { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+        @media (max-width: 480px) {
+          .ks-notification { top: max(12px, env(safe-area-inset-top)); width: calc(100vw - 24px); border-radius: 15px; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .ks-notification, .ks-notification-progress { animation: none !important; }
+        }
+
         @supports (-webkit-touch-callout: none) {
           .ks-login-page {
             min-height: -webkit-fill-available;
@@ -2526,6 +2566,434 @@ function UserLogin() {
           }
         }
 
+
+
+        /* ======================================================
+           VERSION PAGE UNIQUE — DESKTOP, MOBILE ET iOS
+           Présentation uniquement : aucune logique d'authentification
+           ni aucun appel API n'est modifié.
+        ====================================================== */
+
+        .ks-login-page {
+          min-height: 100vh;
+          min-height: 100svh;
+          min-height: 100dvh;
+          padding: max(28px, env(safe-area-inset-top))
+                   max(20px, env(safe-area-inset-right))
+                   max(28px, env(safe-area-inset-bottom))
+                   max(20px, env(safe-area-inset-left));
+          overflow-x: hidden;
+          overflow-y: auto;
+        }
+
+        .ks-login-shell {
+          width: min(100%, 560px);
+          max-width: 560px;
+          margin: auto;
+          border-radius: 24px;
+        }
+
+        .ks-login-layout {
+          display: block;
+          min-height: 0;
+        }
+
+        .ks-login-brand-panel {
+          display: none !important;
+        }
+
+        .ks-login-form-panel {
+          display: flex;
+          width: 100%;
+          min-width: 0;
+          min-height: 0;
+          padding: 48px clamp(28px, 7vw, 62px) 34px;
+        }
+
+        .ks-login-mobile-logo {
+          display: grid !important;
+          place-items: center;
+          margin: 0 auto 20px;
+        }
+
+        .ks-login-mobile-logo img {
+          display: block;
+          width: 76px;
+          height: 76px;
+          padding: 5px;
+          border: 1px solid #e4edf9;
+          border-radius: 21px;
+          background: #fff;
+          object-fit: contain;
+          box-shadow: 0 8px 24px rgba(37, 99, 235, .12);
+        }
+
+        .ks-login-header {
+          text-align: center;
+          margin-bottom: 30px;
+        }
+
+        .ks-login-header p {
+          margin-right: auto;
+          margin-left: auto;
+        }
+
+        .ks-login-eyebrow {
+          justify-content: center;
+        }
+
+        .ks-login-form {
+          width: 100%;
+        }
+
+        .ks-login-forgot,
+        .ks-login-submit,
+        .ks-login-divider,
+        .ks-login-create,
+        .ks-login-home,
+        .ks-login-security,
+        .ks-login-footer {
+          width: 100%;
+        }
+
+        @media (min-width: 701px) {
+          .ks-login-shell {
+            box-shadow: 0 30px 90px rgba(10, 35, 75, .13),
+                        0 8px 28px rgba(10, 35, 75, .045);
+          }
+
+          .ks-login-form-panel {
+            padding-top: 52px;
+            padding-bottom: 42px;
+          }
+        }
+
+        @media (max-width: 700px) {
+          .ks-login-page {
+            display: flex;
+            align-items: stretch;
+            justify-content: stretch;
+            width: 100%;
+            min-height: 100vh;
+            min-height: 100svh;
+            min-height: 100dvh;
+            padding:
+              env(safe-area-inset-top)
+              env(safe-area-inset-right)
+              env(safe-area-inset-bottom)
+              env(safe-area-inset-left);
+            background: #f4f7fc;
+          }
+
+          .ks-login-shell {
+            display: flex;
+            flex: 1 0 auto;
+            flex-direction: column;
+            width: 100%;
+            max-width: none;
+            min-height: 100vh;
+            min-height: 100svh;
+            min-height: 100dvh;
+            margin: 0;
+            border: 0;
+            border-radius: 0;
+            box-shadow: none;
+          }
+
+          .ks-login-topline {
+            flex: 0 0 4px;
+          }
+
+          .ks-login-layout {
+            display: flex;
+            flex: 1 1 auto;
+            flex-direction: column;
+            min-height: 0;
+          }
+
+          .ks-login-form-panel {
+            flex: 1 1 auto;
+            justify-content: center;
+            padding:
+              clamp(22px, 5vh, 42px)
+              clamp(20px, 6vw, 30px)
+              max(22px, env(safe-area-inset-bottom));
+          }
+
+          .ks-login-mobile-logo {
+            margin-bottom: clamp(14px, 3vh, 22px);
+          }
+
+          .ks-login-mobile-logo img {
+            width: clamp(66px, 18vw, 82px);
+            height: clamp(66px, 18vw, 82px);
+          }
+
+          .ks-login-header {
+            margin-bottom: clamp(20px, 4vh, 30px);
+          }
+
+          .ks-login-header h1 {
+            font-size: clamp(27px, 7vw, 34px);
+          }
+
+          .ks-login-header p {
+            font-size: 13px;
+          }
+
+          .ks-login-form {
+            gap: clamp(15px, 2.8vh, 20px);
+          }
+
+          .ks-login-input {
+            min-height: 56px;
+          }
+
+          .ks-login-submit,
+          .ks-login-create,
+          .ks-login-home {
+            min-height: 52px;
+          }
+
+          .ks-login-security {
+            margin-top: 20px;
+          }
+
+          .ks-login-footer {
+            margin-top: 18px;
+          }
+        }
+
+        @media (max-width: 380px) {
+          .ks-login-form-panel {
+            padding-right: 16px;
+            padding-left: 16px;
+          }
+
+          .ks-login-header h1 {
+            font-size: 26px;
+          }
+        }
+
+        @supports (-webkit-touch-callout: none) {
+          .ks-login-page,
+          .ks-login-shell {
+            min-height: -webkit-fill-available;
+          }
+
+          .ks-login-page {
+            min-height: 100svh;
+            min-height: 100dvh;
+          }
+
+          .ks-login-input input {
+            font-size: 16px !important;
+            -webkit-appearance: none;
+            appearance: none;
+          }
+        }
+
+
+        /* Finition sobre : centrage optique strict et animation compacte sur iOS/mobile */
+        .ks-intro {
+          display: flex !important;
+          align-items: center !important;
+          justify-content: center !important;
+          padding-top: max(12px, env(safe-area-inset-top));
+          padding-right: max(12px, env(safe-area-inset-right));
+          padding-bottom: max(12px, env(safe-area-inset-bottom));
+          padding-left: max(12px, env(safe-area-inset-left));
+        }
+        .ks-intro-center {
+          width: min(90vw, 520px) !important;
+          margin: auto !important;
+          transform: none !important;
+          animation: none !important;
+          gap: 0;
+        }
+        .ks-intro-stage {
+          width: min(78vw, 350px) !important;
+          height: clamp(174px, 27svh, 218px) !important;
+          margin-inline: auto;
+          transform: scale(.86);
+          transform-origin: center center;
+        }
+        .ks-intro-copy { margin-top: 0 !important; }
+        .ks-intro-copy h2 {
+          margin: 7px 0 5px;
+          font-size: clamp(21px, 5vw, 29px) !important;
+          letter-spacing: -.55px;
+        }
+        .ks-intro-copy p { font-size: 10px !important; }
+        .ks-intro-loader { margin-top: 18px !important; }
+        .ks-login-brand-panel { padding: 46px 42px 34px; }
+        .ks-login-brand-panel h2 { font-size: clamp(31px, 3vw, 40px); letter-spacing: -1.2px; }
+        .ks-login-brand-panel p { line-height: 1.72; }
+        .ks-login-showcase {
+          border-radius: 12px;
+          box-shadow: none;
+          background: rgba(255,255,255,.075);
+        }
+        .ks-login-form-panel { padding-inline: clamp(34px, 4.5vw, 64px); }
+        .ks-login-shell {
+          border-radius: 20px;
+          box-shadow: 0 22px 65px rgba(10,35,75,.11);
+        }
+        .ks-login-brand-logo, .ks-login-mobile-logo img { border-radius: 50% !important; }
+        .ks-notification { border-radius: 14px; }
+        @media (max-width: 700px) {
+          .ks-intro-stage {
+            width: min(82vw, 330px) !important;
+            height: clamp(160px, 24svh, 195px) !important;
+            transform: scale(.78);
+          }
+          .ks-intro-center { width: min(88vw, 420px) !important; }
+          .ks-intro-copy h2 { font-size: clamp(20px, 5.5vw, 26px) !important; }
+          .ks-login-brand-panel { padding: 30px 26px 25px; }
+          .ks-login-form-panel { padding-inline: clamp(18px, 5vw, 28px); }
+        }
+        @media (max-width: 390px) {
+          .ks-intro-stage { transform: scale(.72); }
+          .ks-intro-copy h2 { font-size: 21px !important; }
+        }
+        @media (max-height: 650px) {
+          .ks-intro-stage { height: 150px !important; transform: scale(.68); }
+          .ks-intro-loader { margin-top: 12px !important; }
+        }
+
+
+        /* ======================================================
+           IDENTITÉ KONAN SHOPPING + BOUTONS HARMONISÉS
+           Modifications visuelles uniquement : aucune logique JS.
+           ====================================================== */
+        .ks-login-eyebrow {
+          color: #1558b0 !important;
+          font-size: 10px !important;
+          font-weight: 900 !important;
+          letter-spacing: .19em !important;
+        }
+        .ks-login-eyebrow > span {
+          width: 7px !important;
+          height: 7px !important;
+          border-radius: 50% !important;
+          background: #1769e8 !important;
+          box-shadow: 0 0 0 4px rgba(23,105,232,.10) !important;
+        }
+
+        /* Actions principales : même hauteur, largeur et proportions. */
+        .ks-login-submit,
+        .ks-login-create,
+        .ks-login-home {
+          box-sizing: border-box !important;
+          width: 100% !important;
+          min-height: 44px !important;
+          height: 44px !important;
+          padding: 0 16px !important;
+          border-radius: 11px !important;
+          display: flex !important;
+          align-items: center !important;
+          justify-content: center !important;
+          gap: 9px !important;
+          font-size: 13px !important;
+          line-height: 1 !important;
+          font-weight: 750 !important;
+          letter-spacing: .005em !important;
+          box-shadow: none !important;
+          transition: background .18s ease, border-color .18s ease,
+            color .18s ease, transform .18s ease, box-shadow .18s ease !important;
+        }
+        .ks-login-submit {
+          background: #1769e8 !important;
+          border: 1px solid #1769e8 !important;
+          color: #fff !important;
+          box-shadow: 0 5px 14px rgba(23,105,232,.16) !important;
+        }
+        .ks-login-submit:hover:not(:disabled) {
+          background: #1058c8 !important;
+          border-color: #1058c8 !important;
+          transform: translateY(-1px);
+          box-shadow: 0 7px 17px rgba(23,105,232,.20) !important;
+        }
+        .ks-login-create {
+          margin-top: 0 !important;
+          background: #f5f8fd !important;
+          color: #174b91 !important;
+          border: 1px solid #dce7f6 !important;
+        }
+        .ks-login-create:hover {
+          background: #edf4ff !important;
+          border-color: #b9d2f5 !important;
+          transform: translateY(-1px);
+        }
+        .ks-login-home {
+          margin-top: 9px !important;
+          background: #fff !important;
+          color: #52647d !important;
+          border: 1px solid #e2e8f0 !important;
+        }
+        .ks-login-home:hover {
+          background: #f8fafc !important;
+          border-color: #cbd5e1 !important;
+          color: #174b91 !important;
+        }
+        .ks-login-submit:disabled {
+          opacity: .72 !important;
+          cursor: not-allowed !important;
+          transform: none !important;
+        }
+        .ks-login-submit:focus-visible,
+        .ks-login-create:focus-visible,
+        .ks-login-home:focus-visible {
+          outline: 3px solid rgba(23,105,232,.22) !important;
+          outline-offset: 3px !important;
+        }
+        .ks-login-submit .ks-login-arrow,
+        .ks-login-create .ks-login-arrow {
+          position: absolute;
+          right: 15px;
+        }
+        .ks-login-submit,
+        .ks-login-create { position: relative !important; }
+
+        /* Petits boutons fonctionnels : gabarit compact et régulier. */
+        .ks-login-eye,
+        .ks-notification-close {
+          box-sizing: border-box !important;
+          width: 36px !important;
+          min-width: 36px !important;
+          height: 36px !important;
+          min-height: 36px !important;
+          padding: 0 !important;
+          display: inline-flex !important;
+          align-items: center !important;
+          justify-content: center !important;
+          border-radius: 9px !important;
+        }
+        .ks-login-forgot button {
+          min-height: 32px !important;
+          padding: 0 4px !important;
+          font-size: 11px !important;
+          font-weight: 800 !important;
+        }
+        .ks-login-form { gap: 0 !important; }
+        .ks-login-divider { margin-block: 17px !important; }
+
+        @media (max-width: 700px) {
+          .ks-login-submit,
+          .ks-login-create,
+          .ks-login-home {
+            min-height: 43px !important;
+            height: 43px !important;
+            font-size: 12.5px !important;
+            border-radius: 10px !important;
+          }
+          .ks-login-divider { margin-block: 14px !important; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .ks-login-submit,
+          .ks-login-create,
+          .ks-login-home { transition: none !important; }
+        }
 
       `}</style>
     </main>
