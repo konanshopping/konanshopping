@@ -81,13 +81,12 @@ const isValidObjectId = (value) =>
 const MAX_REVIEW_NAME_LENGTH = 100;
 const MAX_REVIEW_COMMENT_LENGTH = 2000;
 const MAX_REPLY_LENGTH = 1000;
-const MAX_REVIEW_IMAGES = 6;
+const MAX_REVIEW_IMAGES = 5;
 const MAX_REVIEW_IMAGE_SIZE = 5 * 1024 * 1024;
 const ALLOWED_REVIEW_IMAGE_TYPES = new Set([
   "image/jpeg",
   "image/png",
   "image/webp",
-  "image/gif",
 ]);
 
 // Nettoyage défensif des textes saisis côté interface.
@@ -179,7 +178,7 @@ const validateImageFiles = (files) => {
     if (!ALLOWED_REVIEW_IMAGE_TYPES.has(file?.type)) {
       return {
         ok: false,
-        message: "Format d'image non autorisé. Utilisez JPG, PNG, WEBP ou GIF.",
+        message: "Format d'image non autorisé. Utilisez JPG, PNG ou WEBP.",
         files: [],
       };
     }

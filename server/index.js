@@ -2350,6 +2350,9 @@ const authToken = jwt.sign(
   process.env.JWT_SECRET,
   {
     expiresIn: process.env.JWT_EXPIRES_IN || "7d",
+    issuer: process.env.JWT_ISSUER || "konanshopping",
+    audience: process.env.JWT_AUDIENCE || "konanshopping-web",
+    algorithm: "HS256",
   }
 );
 
