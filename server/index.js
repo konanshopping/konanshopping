@@ -1093,6 +1093,63 @@ function securityGate(req, res, next) {
     return requireAdmin(req, res, next);
   }
 
+  // ======================================================
+  // ⭐ AVIS PRODUITS — autoriser la publication client
+  // tout en conservant l'identité issue du cookie HttpOnly.
+  // Ce bloc doit précéder la protection ADMIN de /products,
+  // sinon les POST /products/:id/review sont refusés aux clients.
+  // ======================================================
+  const isProductReviewWrite =
+    (method === "POST" && /^\/(?:product|products)\/[^/]+\/review$/.test(pathName)) ||
+    (method === "POST" && /^\/(?:product|products)\/[^/]+\/review\/[^/]+\/reply$/.test(pathName)) ||
+    (method === "PUT" && /^\/(?:product|products)\/[^/]+\/review\/[^/]+\/(?:like|dislike)$/.test(pathName));
+
+  if (isProductReviewWrite) {
+    const userToken = req.cookies?.[AUTH_COOKIE_NAMES.user];
+
+    // Le flux invité existant reste disponible pour les routes qui le gèrent
+    // avec le cookie ks_review_guest signé côté serveur.
+    if (!userToken) return next();
+
+    const userPayload = verifyAuthCookieToken(userToken, "user");
+    const authenticatedUserId = String(userPayload?.sub || userPayload?.id || "");
+
+    if (!userPayload || !mongoose.Types.ObjectId.isValid(authenticatedUserId)) {
+      return res.status(401).json({ message: "Session client invalide. Reconnectez-vous." });
+    }
+
+    // On charge le compte depuis MongoDB : aucune identité venant du body
+    // ou d'un identifiant fourni par le navigateur n'est utilisée.
+    User.findById(authenticatedUserId)
+      .lean()
+      .then((user) => {
+        if (!user) {
+          return res.status(401).json({ message: "Compte client introuvable. Reconnectez-vous." });
+        }
+
+        const safeUser = { ...user };
+        delete safeUser.password;
+        delete safeUser.passwordHash;
+        delete safeUser.resetToken;
+        delete safeUser.resetTokenExpires;
+
+        req.user = {
+          ...safeUser,
+          sub: String(user._id),
+          id: String(user._id),
+        };
+
+        return next();
+      })
+      .catch((error) => {
+        console.error("PRODUCT REVIEW AUTH ERROR:", error?.message || error);
+        if (res.headersSent) return;
+        return res.status(500).json({ message: "Impossible de vérifier la session client." });
+      });
+
+    return;
+  }
+
   if (pathName.startsWith("/products/") || pathName === "/products") {
     if (method === "GET") return next();
     return requireAdmin(req, res, next);
@@ -1214,16 +1271,6 @@ if (pathName === "/users" || pathName === "/api/users") {
   // Suivi d'une commande: authentification obligatoire.
   if (pathName.startsWith("/order/")) {
     return requireUserOrAdmin(req, res, next);
-  }
-
-  // Publication d'avis, réponses et réactions : les visiteurs sont autorisés,
-  // mais leur identité est établie côté serveur (cookie signé), jamais via body.clientId.
-  if (
-    (method === "POST" && /^\/product\/[^/]+\/review$/.test(pathName)) ||
-    (method === "POST" && /^\/product\/[^/]+\/review\/[^/]+\/reply$/.test(pathName)) ||
-    (method === "PUT" && /^\/product\/[^/]+\/review\/[^/]+\/(?:like|dislike)$/.test(pathName))
-  ) {
-    return next();
   }
 
   // Toute autre route d'écriture non explicitement publique doit être authentifiée.

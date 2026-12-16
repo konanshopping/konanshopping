@@ -790,8 +790,11 @@ const submitReview =
 async () => {
 
   const safeProductId = normalizeProductId(id);
+  // Le nom du client connecté peut arriver après le premier rendu.
+  // On privilégie le profil chargé sans modifier les appels API ni l'authentification.
+  const reviewNameSource = user?.name || reviewName;
   const safeReviewName = sanitizeText(
-    reviewName,
+    reviewNameSource,
     MAX_REVIEW_NAME_LENGTH
   );
   const safeReviewComment = sanitizeText(
@@ -863,7 +866,7 @@ async () => {
 
     // RESET FORM
 
-    setReviewName(user ? String(user.name || "") : "");
+    setReviewName(user ? String(user.name || reviewNameSource || "") : "");
     setReviewComment("");
     setReviewRating(5);
     setReviewImages([]);

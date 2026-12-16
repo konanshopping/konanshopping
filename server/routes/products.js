@@ -1133,25 +1133,18 @@ router.post(
 
 
 
-      const clientId =
+      // L'identité vient exclusivement de la session vérifiée côté serveur.
+      // Le clientId transmis dans le corps de la requête n'est jamais utilisé.
+      const authenticatedUserId =
+        req.user?._id ||
+        req.user?.sub ||
+        req.user?.id ||
+        "";
 
-        typeof req.body?.clientId === "string"
+      const clientId = String(authenticatedUserId).trim();
 
-          ? req.body.clientId.trim()
-
-          : "";
-
-
-
-      const name =
-
-        cleanText(
-
-          req.body?.name,
-
-          100
-
-        );
+      const submittedName =
+        cleanText(req.body?.name, 100);
 
 
 
@@ -1192,76 +1185,30 @@ router.post(
 
 
       if (
-
         !clientId ||
-
-        !isValidId(clientId) ||
-
-        !name ||
-
-        !comment ||
-
-        !Number.isInteger(rating) ||
-
-        rating < 1 ||
-
-        rating > 5
-
+        !isValidId(clientId)
       ) {
-
-        return res.status(400).json({
-
+        return res.status(401).json({
           message:
-
-            "Données avis invalides",
-
+            "Connexion requise pour publier un avis",
         });
-
       }
-
-
-
-      // ======================
-
-      // SI UN JWT UTILISATEUR
-
-      // EST PRÉSENT, IL DOIT
-
-      // CORRESPONDRE AU CLIENTID
-
-      // ======================
-
-
-
-      const authenticatedUserId =
-
-        req.user?.sub ||
-
-        req.user?.id ||
-
-        "";
-
-
 
       if (
-
-        authenticatedUserId &&
-
-        String(authenticatedUserId) !==
-
-          String(clientId)
-
+        !comment ||
+        !Number.isInteger(rating) ||
+        rating < 1 ||
+        rating > 5
       ) {
-
-        return res.status(403).json({
-
+        return res.status(400).json({
           message:
-
-            "Accès refusé",
-
+            "Données avis invalides",
         });
-
       }
+
+
+
+      // clientId est issu de req.user, jamais des données envoyées par le navigateur.
 
 
 
@@ -1294,6 +1241,32 @@ router.post(
           message:
 
             "Utilisateur introuvable",
+
+        });
+
+      }
+
+
+
+      const name =
+
+        cleanText(
+
+          reviewUser.name || submittedName,
+
+          100
+
+        );
+
+
+
+      if (!name) {
+
+        return res.status(400).json({
+
+          message:
+
+            "Nom du compte invalide",
 
         });
 
