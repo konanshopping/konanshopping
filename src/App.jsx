@@ -654,38 +654,44 @@ useEffect(() => {
 
 const admin = readSafeLocalJSON("admin", null);
 
-const placeholders = [
-  "Que recherchez-vous aujourd’hui ?",
+// Les deux champs ont leurs propres suggestions et leur propre rythme.
+// Les expressions courtes sont réservées à la barre compacte/mobile.
+const shortPlaceholders = [
+  "montre",
+  "chemise",
   "Jordan 4",
-  "Chemise",
-  "Sac à dos",
-  "Chaussures Nike",
-  "Montre",
-  "T-shirts",
+  "sac à dos",
+  "t-shirt",
+  "parfum",
+  "écouteurs",
+  "iPhone",
+  "Nike",
+  "Samsung",
+  "promotion",
+  "livraison"
+];
 
-  "🔥 Promotion Samsung -20%",
-
-"📱 Nouveaux iPhone disponibles",
-
-"👟 Découvrez nos Nike",
-
-"⌚ Montres tendance 2026",
-
-"Creé un compte konanshopping",
-
-"Béneficie de JUSQU A",
-
-"5000FCFA OFFERT PREMIER ACHAT",
-
-"🚚 Livraison rapide partout au Cameroun"
-
+// Les expressions longues apparaissent dans la grande barre de recherche.
+const longPlaceholders = [
+  "que recherchez-vous aujourd’hui ?",
+  "découvrez nos nouvelles collections",
+  "chaussures pour homme et femme",
+  "smartphones disponibles en promotion",
+  "profitez de nos meilleures offres",
+  "des sacs tendance pour toutes vos sorties",
+  "livraison rapide partout au Cameroun",
+  "créez votre compte et profitez de vos avantages",
+  "bénéficiez de 5 000 FCFA offerts sur votre premier achat"
 ];
 
 const [loading,
 setLoading] =
 useState(false);
 
-const [placeholderIndex, setPlaceholderIndex] =
+const [shortPlaceholderIndex, setShortPlaceholderIndex] =
+  useState(0);
+
+const [longPlaceholderIndex, setLongPlaceholderIndex] =
   useState(0);
 
 useEffect(()=>{
@@ -738,15 +744,23 @@ useEffect(() => {
 
   console.log("Effect 4");
 
-  const interval = setInterval(() => {
-
-    setPlaceholderIndex((prev) =>
-      (prev + 1) % placeholders.length
+  // Rotation indépendante : chaque barre conserve son propre style d’animation.
+  const shortInterval = window.setInterval(() => {
+    setShortPlaceholderIndex((prev) =>
+      (prev + 1) % shortPlaceholders.length
     );
+  }, 2300);
 
-  }, 2000);
+  const longInterval = window.setInterval(() => {
+    setLongPlaceholderIndex((prev) =>
+      (prev + 1) % longPlaceholders.length
+    );
+  }, 3100);
 
-  return () => clearInterval(interval);
+  return () => {
+    window.clearInterval(shortInterval);
+    window.clearInterval(longInterval);
+  };
 
 }, []);
 
@@ -1003,43 +1017,96 @@ const recognition =
 
 if (recognition) {
   recognition.lang = "fr-FR";
+  // Retour progressif du texte pendant que l'utilisateur parle.
+  recognition.continuous = true;
+  recognition.interimResults = true;
 }
 
 const startVoice = () => {
 
   if (!recognition) {
-
-    alert(
-      "La recherche vocale n'est pas supportée sur cet appareil."
+    toast.warning(
+      "La recherche vocale en direct n'est pas disponible sur ce navigateur. Essayez Chrome récent.",
+      { toastId: "konan-voice-unsupported" }
     );
-
     return;
-
   }
+
+  toast.info(
+    "Préparation du microphone… Autorisez son accès si votre navigateur le demande.",
+    { toastId: "konan-voice-start", autoClose: 2500 }
+  );
+
+  recognition.onstart = () => {
+    toast.info(
+      "Je vous écoute… Votre texte s'affichera pendant que vous parlez.",
+      { toastId: "konan-voice-listening", autoClose: 3000 }
+    );
+  };
+
+  recognition.onresult = (event) => {
+    let finalTranscript = "";
+    let interimTranscript = "";
+
+    // Reconstruit tout le texte reconnu, y compris les résultats provisoires.
+    for (let i = 0; i < event.results.length; i += 1) {
+      const result = event.results[i];
+      const transcript = result?.[0]?.transcript || "";
+
+      if (result.isFinal) {
+        finalTranscript += transcript;
+      } else {
+        interimTranscript += transcript;
+      }
+    }
+
+    const liveTranscript = `${finalTranscript}${interimTranscript}`.trim();
+
+    if (liveTranscript) {
+      setSearch(liveTranscript);
+      setSuggestions([]);
+    }
+
+    if (finalTranscript.trim()) {
+      toast.success(
+        "Texte vocal reconnu. Vous pouvez continuer à parler ou cliquer sur Rechercher.",
+        { toastId: "konan-voice-result", autoClose: 2200 }
+      );
+    }
+  };
+
+  recognition.onerror = (event) => {
+    const message =
+      event.error === "not-allowed" || event.error === "service-not-allowed"
+        ? "Accès au microphone refusé. Autorisez le microphone dans les paramètres du navigateur."
+        : event.error === "no-speech"
+          ? "Aucune voix détectée. Réessayez près du microphone."
+          : event.error === "audio-capture"
+            ? "Aucun microphone disponible. Vérifiez votre appareil."
+            : "La recherche vocale a rencontré un problème. Veuillez réessayer.";
+
+    toast.error(message, { toastId: "konan-voice-error" });
+  };
+
+  recognition.onend = () => {
+    // Ne lance jamais la recherche automatiquement à la fin de la dictée.
+    toast.info(
+      "Dictée terminée. Vérifiez le texte puis cliquez sur Rechercher.",
+      { toastId: "konan-voice-ended", autoClose: 2500 }
+    );
+  };
 
   try {
-
     recognition.start();
-
-    recognition.onresult = (event) => {
-
-      const text =
-        event.results[0][0].transcript;
-
-      setSearch(text);
-
-    };
-
   } catch (err) {
-
-    console.log(
-      "Erreur recherche vocale :",
-      err
+    console.log("Erreur recherche vocale :", err);
+    toast.warning(
+      "La recherche vocale est déjà active ou ne peut pas démarrer. Réessayez dans un instant.",
+      { toastId: "konan-voice-catch" }
     );
-
   }
 
-};
+};;
 
 
   const [
@@ -1571,6 +1638,45 @@ if (
   return (
   <>
   <style>{`
+    /* Suggestions discrètes, en minuscules, avec deux animations distinctes. */
+    .konan-search-long,
+    .konan-search-short {
+      text-transform: none !important;
+      font-weight: 400 !important;
+      letter-spacing: 0 !important;
+    }
+    .konan-search-long::placeholder {
+      color: #9CA3AF !important;
+      -webkit-text-fill-color: #9CA3AF !important;
+      opacity: .82 !important;
+      font-weight: 400 !important;
+      text-transform: none !important;
+      animation: konan-placeholder-long 3.1s ease-in-out infinite;
+    }
+    .konan-search-short::placeholder {
+      color: #A1A1AA !important;
+      -webkit-text-fill-color: #A1A1AA !important;
+      opacity: .84 !important;
+      font-weight: 400 !important;
+      text-transform: none !important;
+      animation: konan-placeholder-short 2.3s ease-in-out infinite;
+    }
+    @keyframes konan-placeholder-long {
+      0%, 100% { opacity: .55; letter-spacing: 0; }
+      45% { opacity: .95; letter-spacing: .12px; }
+    }
+    @keyframes konan-placeholder-short {
+      0%, 100% { opacity: .5; }
+      35% { opacity: 1; }
+      65% { opacity: .78; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .konan-search-long::placeholder,
+      .konan-search-short::placeholder {
+        animation: none !important;
+      }
+    }
+
     /* Responsive safeguards: desktop, tablet, mobile and Safari iOS */
     *, *::before, *::after {
       box-sizing: border-box;
@@ -2237,8 +2343,9 @@ if (
             type="text"
 
             placeholder={
-              placeholders[placeholderIndex]
+              longPlaceholders[longPlaceholderIndex]
             }
+            className="konan-search-long"
 
             value={search}
 
@@ -2277,7 +2384,8 @@ if (
 
   if (
     e.key === "Enter" &&
-    search.trim()
+    search.trim() &&
+    !image
   ) {
 
     setSuggestions([]);
@@ -2886,8 +2994,9 @@ if (
           type="text"
 
           placeholder={
-            placeholders[placeholderIndex]
+            shortPlaceholders[shortPlaceholderIndex]
           }
+          className="konan-search-short"
 
           value={search}
 
@@ -2928,7 +3037,8 @@ if (
 
   if (
     e.key === "Enter" &&
-    search.trim()
+    search.trim() &&
+    !image
   ) {
 
     setSuggestions([]);
@@ -3462,7 +3572,8 @@ if (
 
     <input
       type="text"
-      placeholder={placeholders[placeholderIndex]}
+      placeholder={shortPlaceholders[shortPlaceholderIndex]}
+      className="konan-search-short"
       value={search}
       onChange={(e) =>
         setSearch(e.target.value)
