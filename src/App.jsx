@@ -1622,12 +1622,11 @@ if (
       isolation: isolate;
     }
 
-    /* Cadre discret et espacements pour les petits écrans. */
+    /* Cadre léger sans réduire inutilement la largeur utile sur mobile. */
     .konan-home-page {
-      border-left: 1px solid rgba(100, 116, 139, .16);
-      border-right: 1px solid rgba(100, 116, 139, .16);
-      box-shadow: 0 0 24px rgba(15, 23, 42, .035);
       box-sizing: border-box;
+      border: 0;
+      box-shadow: none;
     }
     .konan-search-dots {
       display: inline-flex;
@@ -1670,16 +1669,25 @@ if (
     }
     @media (max-width: 767px) {
       .konan-home-page {
-        width: calc(100% - 24px) !important;
-        max-width: calc(100% - 24px) !important;
-        margin-left: auto !important;
-        margin-right: auto !important;
-        padding-left: 10px !important;
-        padding-right: 10px !important;
-        border-radius: 16px;
+        width: 100% !important;
+        max-width: 100% !important;
+        margin-left: 0 !important;
+        margin-right: 0 !important;
+        padding-left: calc(8px + env(safe-area-inset-left, 0px)) !important;
+        padding-right: calc(8px + env(safe-area-inset-right, 0px)) !important;
+        border: 0 !important;
+        border-radius: 0;
         background: #fff;
       }
       .konan-search-skeleton-grid { gap: 9px; }
+    }
+
+    /* Très petits écrans : préserver davantage de largeur pour les produits. */
+    @media (max-width: 380px) {
+      .konan-home-page {
+        padding-left: calc(6px + env(safe-area-inset-left, 0px)) !important;
+        padding-right: calc(6px + env(safe-area-inset-right, 0px)) !important;
+      }
     }
     @media (prefers-reduced-motion: reduce) {
       .konan-search-dots span, .konan-search-skeleton-shape { animation: none !important; }
@@ -1901,10 +1909,10 @@ if (
         minHeight: "100dvh",
         background: "var(--season-page, #f5f5f7)",
         fontFamily: "Arial",
-        width: viewportWidth < 768 ? "calc(100% - 24px)" : "100%",
-        maxWidth: viewportWidth < 768 ? "calc(100% - 24px)" : "100%",
-        marginLeft: viewportWidth < 768 ? "auto" : undefined,
-        marginRight: viewportWidth < 768 ? "auto" : undefined,
+        width: "100%",
+        maxWidth: "100%",
+        marginLeft: 0,
+        marginRight: 0,
         minWidth: 0,
         overflowX: "clip",
         boxSizing: "border-box",
