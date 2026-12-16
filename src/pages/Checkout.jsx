@@ -5,6 +5,7 @@ import {
   useState,
 
   useEffect,
+  useRef,
 
 } from "react";
 
@@ -79,9 +80,14 @@ const safeParse = (value, fallback = null) => {
   }
 };
 
+const isValidObjectId = (value) =>
+  typeof value === "string" && /^[a-f\d]{24}$/i.test(value);
+
 const readStoredUser = () => {
   const stored = safeParse(localStorage.getItem("user"), null);
-  return stored && typeof stored === "object" ? stored : null;
+  return stored && typeof stored === "object" && isValidObjectId(String(stored._id || ""))
+    ? stored
+    : null;
 };
 
 const getStableGuestId = () => {
@@ -101,18 +107,24 @@ const getStableGuestId = () => {
   }
 };
 
+const getClientStorageId = (user = readStoredUser(), guestId = getStableGuestId()) =>
+  user?._id || guestId;
+
 const normalizeCart = (value) => {
-  if (!Array.isArray(value)) return [];
-  return value
-    .filter((item) =>
-      item &&
-      typeof item === "object" &&
-      /^[a-f\d]{24}$/i.test(String(item._id || ""))
-    )
-    .map((item) => ({
+  const byId = new Map();
+  for (const item of Array.isArray(value) ? value : []) {
+    if (!item || typeof item !== "object" || !isValidObjectId(String(item._id || ""))) continue;
+    const id = String(item._id);
+    const quantity = Math.min(99, Math.max(1, Math.floor(Number(item.quantity) || 1)));
+    const previous = byId.get(id);
+    byId.set(id, {
+      ...(previous || {}),
       ...item,
-      quantity: Math.min(99, Math.max(1, Math.floor(Number(item.quantity) || 1))),
-    }));
+      _id: id,
+      quantity: Math.min(99, (Number(previous?.quantity) || 0) + quantity),
+    });
+  }
+  return [...byId.values()];
 };
 
 // Le compteur représente le nombre total d'articles, pas le nombre de lignes.
@@ -244,7 +256,7 @@ const CAMEROON_CITIES = [
 function Checkout() {
 const user = readStoredUser();
 const guestId = getStableGuestId();
-const clientId = user?._id || guestId;
+const clientId = getClientStorageId(user, guestId);
 
 const navigate = useNavigate();
 
@@ -427,6 +439,37 @@ useEffect(() => {
   }
 }, [cart, cartReady, clientId]);
 
+// Les modifications effectuées dans un autre onglet sont immédiatement reprises.
+useEffect(() => {
+  if (!cartReady) return;
+
+  const refreshCartFromStorage = (event) => {
+    const cartKey = `cart_${clientId}`;
+    const checkoutKey = `checkoutCart_${clientId}`;
+    if (event?.key && event.key !== cartKey && event.key !== checkoutKey) return;
+
+    const storedCart = normalizeCart(
+      safeParse(
+        localStorage.getItem(cartKey) || localStorage.getItem(checkoutKey),
+        []
+      )
+    );
+
+    setCart((previous) =>
+      JSON.stringify(normalizeCart(previous)) === JSON.stringify(storedCart)
+        ? previous
+        : storedCart
+    );
+  };
+
+  window.addEventListener("cartUpdated", refreshCartFromStorage);
+  window.addEventListener("storage", refreshCartFromStorage);
+  return () => {
+    window.removeEventListener("cartUpdated", refreshCartFromStorage);
+    window.removeEventListener("storage", refreshCartFromStorage);
+  };
+}, [cartReady, clientId]);
+
 // =========================
 // SYNCHRONISATION PANIER MONGODB
 // =========================
@@ -520,7 +563,7 @@ useEffect(() => {
   if (!user?._id || !cartReady || !cartServerReady) return;
 
   const items = normalizeCart(cart)
-    .filter((item) => /^[a-f\\d]{24}$/i.test(String(item._id || "")))
+    .filter((item) => /^[a-f\d]{24}$/i.test(String(item._id || "")))
     .map((item) => ({
       productId: String(item._id),
       quantity: Math.min(99, Math.max(1, Number(item.quantity) || 1)),
@@ -800,7 +843,8 @@ window.dispatchEvent(new Event("cartUpdated"));
   // =========================
 
   const placeOrder = async () => {
-    if (loading) return;
+    // Bloque aussi les doubles clics avant le prochain rendu React.
+    if (loading || orderInProgress.current) return;
 
     // VALIDATION
 
@@ -959,46 +1003,35 @@ await axios.post(
 );
 
       // EMAIL
-
-      await emailjs.send(
-
-        "service_0jsiozi",
-
-        "template_tq69cv9",
-
-        {
-
-          name: customerName,
-
-          email: email,
-
-          order_id: Date.now(),
-
-          payment: paymentMethod,
-
-          products: cart
-
-            .map(
-
-              (item) =>
-
-                `${item.name} x${item.quantity} - ${item.price} FCFA`
-
-            )
-
-            .join("\n"),
-
-          subtotal: total,
-
-          shipping: shipping,
-
-          total: finalTotal,
-
-        },
-
-        "IwYaZmIgiiz6YIWck"
-
-      );
+      // L'envoi de l'e-mail est secondaire : une panne EmailJS ne doit
+      // jamais faire croire au client que la commande enregistrée a échoué.
+      try {
+        await emailjs.send(
+          "service_0jsiozi",
+          "template_tq69cv9",
+          {
+            name: customerName,
+            email: email,
+            order_id: Date.now(),
+            payment: paymentMethod,
+            products: cart
+              .map(
+                (item) =>
+                  `${item.name} x${item.quantity} - ${item.price} FCFA`
+              )
+              .join("\\n"),
+            subtotal: total,
+            shipping: shipping,
+            total: finalTotal,
+          },
+          "IwYaZmIgiiz6YIWck"
+        );
+      } catch (emailError) {
+        console.warn(
+          "Commande enregistrée, mais l'e-mail de confirmation n'a pas pu être envoyé.",
+          emailError
+        );
+      }
 
       // Après l'enregistrement confirmé de la commande, vider aussi le panier
       // MongoDB du compte connecté. Une panne de nettoyage ne doit pas annuler
@@ -1070,9 +1103,8 @@ localStorage.removeItem(`checkoutCart_${clientId}`);
 }
 
     finally {
-
+      orderInProgress.current = false;
       setLoading(false);
-
     }
 
   };

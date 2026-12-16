@@ -261,75 +261,99 @@ const getTimeAgo = (date) => {
 };
 
 // =========================
-// CLIENT ID
+// IDENTITÉ CLIENT ET CLÉS PANIER PARTAGÉES
 // =========================
+const readStoredProductUser = () => {
+  try {
+    const stored = safeParse(localStorage.getItem("user"), null);
+    return stored && typeof stored === "object" && isValidObjectId(String(stored._id || ""))
+      ? stored
+      : null;
+  } catch {
+    return null;
+  }
+};
 
-const storedUser = safeParse(
-  localStorage.getItem("user"),
-  null
-);
-
-const user =
-  storedUser &&
-  typeof storedUser === "object"
-    ? storedUser
-    : null;
-
-
-const clientId =
-
-  user?._id ||
-
-  localStorage.getItem(
-    "guestId"
-  ) ||
-
-  (() => {
-    const newGuestId =
-      "guest_" + Date.now();
-
-    try {
-      localStorage.setItem(
-        "guestId",
-        newGuestId
-      );
-    } catch {
-      // Le panier invité reste fonctionnel pendant la session.
+const getStableGuestId = () => {
+  try {
+    let guestId = localStorage.getItem("guestId");
+    if (!guestId || !/^guest_[a-zA-Z0-9_-]{8,100}$/.test(guestId)) {
+      guestId = `guest_${window.crypto?.randomUUID?.() || `${Date.now()}_${Math.random().toString(36).slice(2)}`}`;
+      localStorage.setItem("guestId", guestId);
     }
+    return guestId;
+  } catch {
+    return `guest_session_${Date.now()}`;
+  }
+};
 
-    return newGuestId;
-  })();
+const getClientStorageId = () => readStoredProductUser()?._id || getStableGuestId();
+const getCartStorageKey = () => `cart_${getClientStorageId()}`;
+const getFavoritesStorageKey = () => `favorites_${getClientStorageId()}`;
 
-// =========================
-// STORAGE KEYS
-// =========================
-
-const cartKey =
-  `cart_${clientId}`;
-
-const checkoutCartKey =
-  `checkoutCart_${clientId}`;
-
-const favoritesKey =
-  `favorites_${clientId}`;
+const normalizeProductCart = (items) => {
+  const merged = new Map();
+  for (const item of Array.isArray(items) ? items : []) {
+    if (!item || typeof item !== "object" || !isValidObjectId(String(item._id || ""))) continue;
+    const id = String(item._id);
+    const previous = merged.get(id);
+    const quantity = Math.min(99, Math.max(1, Math.floor(Number(item.quantity) || 1)));
+    merged.set(id, {
+      ...(previous || {}),
+      ...item,
+      _id: id,
+      quantity: Math.min(99, (Number(previous?.quantity) || 0) + quantity),
+    });
+  }
+  return [...merged.values()];
+};
 
 // Synchronise le panier ProductDetails avec App, Boutique et Checkout.
 // Le panier reste stocké localement : aucune donnée sensible ni validation
 // de commande/paiement n'est déplacée côté client.
 const saveAndSyncProductCart = (cart) => {
-  const safeCart = Array.isArray(cart) ? cart : [];
+  const safeCart = normalizeProductCart(cart);
+  const clientId = getClientStorageId();
 
-  localStorage.setItem(cartKey, JSON.stringify(safeCart));
-  localStorage.setItem(checkoutCartKey, JSON.stringify(safeCart));
-
-  const totalQuantity = safeCart.reduce((total, item) => {
-    const quantity = Number(item?.quantity);
-    return total + (Number.isFinite(quantity) && quantity > 0 ? quantity : 1);
-  }, 0);
-
-  localStorage.setItem("cartCount", String(totalQuantity));
+  try {
+    localStorage.setItem(`cart_${clientId}`, JSON.stringify(safeCart));
+    localStorage.setItem(`checkoutCart_${clientId}`, JSON.stringify(safeCart));
+    const totalQuantity = safeCart.reduce((total, item) => total + item.quantity, 0);
+    localStorage.setItem("cartCount", String(totalQuantity));
+  } catch (error) {
+    console.warn("Sauvegarde locale du panier indisponible :", error);
+  }
 
   window.dispatchEvent(new Event("cartUpdated"));
+};
+
+// Ajout centralisé : les boutons de la fiche et des recommandations utilisent
+// exactement la même normalisation et la même synchronisation du panier.
+const addProductToSharedCart = (productToAdd) => {
+  if (!productToAdd || !isValidObjectId(String(productToAdd._id || ""))) {
+    toast.error("Ce produit ne peut pas être ajouté au panier.");
+    return false;
+  }
+
+  const storedCart = safeParse(
+    localStorage.getItem(getCartStorageKey()),
+    []
+  );
+  const cart = normalizeProductCart(storedCart);
+  const productId = String(productToAdd._id);
+  const existing = cart.find((item) => item._id === productId);
+
+  if (existing) {
+    existing.quantity = Math.min(
+      99,
+      Math.max(1, Math.floor(Number(existing.quantity) || 1)) + 1
+    );
+  } else {
+    cart.push({ ...productToAdd, _id: productId, quantity: 1 });
+  }
+
+  saveAndSyncProductCart(cart);
+  return true;
 };
 
 const { id } = useParams();
@@ -583,78 +607,15 @@ if (!product)
 
     const productUrl = `https://konanshopping.com/product/${product._id}`;
 
-const productImage = product.image;
-
-const averageRating =
-  product.reviews?.length > 0
-    ? (
-        product.reviews.reduce(
-          (t, r) => t + r.rating,
-          0
-        ) / product.reviews.length
-      ).toFixed(1)
-    : "5";
-const fullProductDescription = getProductDescription(product);
-const descriptionLimit = mobile ? 175 : 300;
-const displayedProductDescription =
-  showFullDescription || fullProductDescription.length <= descriptionLimit
-    ? fullProductDescription
-    : `${fullProductDescription.slice(0, descriptionLimit).trim()}…`;
-
-const displayReferencePrice = getDisplayReferencePrice(product.price);
-
 
 // =========================
 // ADD TO CART
 // =========================
 
 const addToCart = () => {
-
-  const storedCart = safeParse(
-    localStorage.getItem(cartKey),
-    []
-  );
-
-  const cart = Array.isArray(storedCart)
-    ? storedCart
-    : [];
-
-  const existing =
-    cart.find(
-      (item) =>
-        item._id === product._id
-    );
-
-  if (existing) {
-
-    // Force une addition numérique même si une ancienne version du panier
-    // a enregistré quantity sous forme de chaîne de caractères.
-    const currentQuantity = Number(existing.quantity);
-    existing.quantity =
-      (Number.isFinite(currentQuantity) && currentQuantity > 0
-        ? currentQuantity
-        : 0) + 1;
-
+  if (addProductToSharedCart(product)) {
+    toast.success("Produit ajouté 🛒");
   }
-
-  else {
-
-    cart.push({
-
-      ...product,
-
-      quantity: 1,
-
-    });
-
-  }
-
-  saveAndSyncProductCart(cart);
-
-  toast.success(
-    "Produit ajouté 🛒"
-  );
-
 };
 
 // =========================
@@ -664,7 +625,7 @@ const addToCart = () => {
 const addToFavorites = () => {
 
   let favorites = safeParse(
-    localStorage.getItem(favoritesKey),
+    localStorage.getItem(getFavoritesStorageKey()),
     []
   );
 
@@ -696,7 +657,7 @@ const addToFavorites = () => {
 
   localStorage.setItem(
 
-    favoritesKey,
+    getFavoritesStorageKey(),
 
     JSON.stringify(favorites)
 
@@ -2028,50 +1989,9 @@ Basé sur {product.reviews?.length || 0} avis
 <button
 
 onClick={() => {
-
- const storedCart = safeParse(
-  localStorage.getItem(cartKey),
-  []
-);
-
- const cart = Array.isArray(storedCart)
-  ? storedCart
-  : [];
-
-// CHECK EXIST
-
-const existing =
-cart.find(
-(item)=>
-item._id === product._id
-);
-
-if(existing){
-
-existing.quantity += 1;
-
-}
-
-else{
-
-cart.push({
-
-...product,
-
-quantity: 1,
-
-});
-
-}
-
-// SAVE CART + SYNCHRONIZE WITH THE OTHER PAGES
-
-saveAndSyncProductCart(cart);
-
-// REDIRECT
-
-navigate("/checkout");
-
+  if (addProductToSharedCart(product)) {
+    navigate("/checkout");
+  }
 }}
 
 onMouseEnter={(e) => {
@@ -3782,46 +3702,9 @@ wordBreak: "break-word",
 <button
 
 onClick={() => {
-
-const storedCart = safeParse(
-  localStorage.getItem(cartKey),
-  []
-);
-
-const cart = Array.isArray(storedCart)
-  ? storedCart
-  : [];
-
-const existing =
-cart.find(
-(p) =>
-p._id === item._id
-);
-
-if (existing) {
-
-existing.quantity += 1;
-
-}
-
-else {
-
-cart.push({
-
-...item,
-
-quantity: 1,
-
-});
-
-}
-
-saveAndSyncProductCart(cart);
-
-toast.success(
-"Produit ajouté au panier 🛒"
-);
-
+  if (addProductToSharedCart(item)) {
+    toast.success("Produit ajouté au panier 🛒");
+  }
 }}
 
 style={{

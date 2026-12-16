@@ -214,7 +214,9 @@ function readSafeLocalJSON(key, fallback = null) {
 
 function readStoredClientUser() {
   const user = readSafeLocalJSON("user", null);
-  return user && typeof user === "object" && typeof user._id === "string"
+  // Même validation d'identifiant que dans la Boutique.
+  return user && typeof user === "object" &&
+    /^[a-f\d]{24}$/i.test(String(user._id || ""))
     ? user
     : null;
 }
@@ -545,7 +547,9 @@ useEffect(() => {
       );
       if (cancelled) return;
 
-      const serverRows = Array.isArray(response.data) ? response.data : [];
+      const serverRows = Array.isArray(response.data)
+        ? response.data
+        : Array.isArray(response.data?.cart) ? response.data.cart : [];
       const serverCart = serverRows.map((row) => {
         const product = row?.productId && typeof row.productId === "object"
           ? row.productId : null;
@@ -982,7 +986,8 @@ useState([]);
   // depuis Boutique ou Checkout, y compris dans un autre onglet.
   useEffect(() => {
     const refreshCart = () => {
-      const activeClientId = getClientStorageId(currentClient);
+      // Même source d'identification et même clé que la Boutique.
+      const activeClientId = getClientStorageId();
       const nextCart = readSafeArray(`cart_${activeClientId}`);
       setCart((previous) =>
         JSON.stringify(previous) === JSON.stringify(nextCart) ? previous : nextCart
@@ -997,6 +1002,32 @@ useState([]);
       window.removeEventListener("storage", refreshCart);
     };
   }, [currentClient?._id]);
+
+  // Même mécanisme de sauvegarde que la Boutique : le panier React est
+  // normalisé puis écrit dans les clés panier et checkout du même client.
+  useEffect(() => {
+    const clientId = getClientStorageId();
+    const safeCart = Array.isArray(cart)
+      ? cart.filter((item) => item && typeof item === "object" && typeof item._id === "string")
+          .map((item) => ({
+            ...item,
+            quantity: Math.max(1, Math.min(99, Number(item.quantity) || 1)),
+          }))
+      : [];
+
+    try {
+      localStorage.setItem(`cart_${clientId}`, JSON.stringify(safeCart));
+      localStorage.setItem(`checkoutCart_${clientId}`, JSON.stringify(safeCart));
+      localStorage.setItem(
+        "cartCount",
+        String(safeCart.reduce((sum, item) => sum + item.quantity, 0))
+      );
+    } catch (error) {
+      console.warn("Sauvegarde locale du panier indisponible :", error);
+    }
+
+    window.dispatchEvent(new Event("cartUpdated"));
+  }, [cart]);
 
  const [search, setSearch] = useState("");
 const [searchQuery, setSearchQuery] = useState("");
@@ -1305,140 +1336,34 @@ useEffect(() => {
 }, [addedProduct]);
 
   const addToCart = (product) => {
+    if (!product || typeof product._id !== "string" || !product._id) return;
 
-  const user = currentClient;
-
-  // =====================
-  // IDENTIFIANT CLIENT
-  // =====================
-
-  const clientId =
-
-    user?._id ||
-
-    getStableGuestId() ||
-
-    (() => {
-
-      const newGuestId =
-
-        "guest_" +
-        Date.now();
-
-      localStorage.setItem(
-        "guestId",
-        newGuestId
+    setCart((previousCart) => {
+      const currentCart = Array.isArray(previousCart) ? previousCart : [];
+      const existingProduct = currentCart.find(
+        (item) => String(item?._id) === String(product._id)
       );
 
-      return newGuestId;
+      if (existingProduct) {
+        return currentCart.map((item) =>
+          String(item?._id) === String(product._id)
+            ? {
+                ...item,
+                quantity: Math.min(99, (Number(item.quantity) || 1) + 1),
+              }
+            : item
+        );
+      }
 
-    })();
-
-  // =====================
-  // PANIER PRIVÉ CLIENT
-  // =====================
-
-  const cartKey =
-    `cart_${clientId}`;
-
-  const existingProduct =
-
-    cart.find(
-      (item) =>
-        item._id === product._id
-    );
-
-  let updatedCart = [];
-
-  // =====================
-  // PRODUIT EXISTE
-  // =====================
-
-  if (existingProduct) {
-
-    updatedCart = cart.map(
-      (item) =>
-
-        item._id === product._id
-
-          ? {
-
-              ...item,
-
-              quantity:
-                (item.quantity || 1) + 1,
-
-            }
-
-          : item
-
-    );
-
-  }
-
-  // =====================
-  // NOUVEAU PRODUIT
-  // =====================
-
-  else {
-
-    updatedCart = [
-
-      ...cart,
-
-      {
-
-        ...product,
-
-        quantity: 1,
-
-      },
-
-    ];
-
-  }
-
-  // =====================
-  // UPDATE STATE
-  // =====================
-
-  setCart(updatedCart);
-
-  // =====================
-  // SAVE CLIENT CART
-  // =====================
-
-  localStorage.setItem(
-
-    cartKey,
-
-    JSON.stringify(
-      updatedCart
-    )
-
-  );
-
-  // =====================
-  // UPDATE COUNT
-  // =====================
-
-  localStorage.setItem(
-
-    "cartCount",
-
-    updatedCart.reduce((sum, item) => sum + Math.max(1, Number(item.quantity) || 1), 0)
-
-  );
-
-  // =====================
-  // EVENT UPDATE
-  // =====================
-
-  window.dispatchEvent(
-    new Event("cartUpdated")
-  );
-
-};
+      return [
+        ...currentCart,
+        {
+          ...product,
+          quantity: 1,
+        },
+      ];
+    });
+  };
 
 const [visibleProducts, setVisibleProducts] =
   useState(8);
