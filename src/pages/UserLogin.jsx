@@ -2995,6 +2995,162 @@ function UserLogin() {
           .ks-login-home { transition: none !important; }
         }
 
+        /* ======================================================
+           CORRECTION FINALE : PLEIN ÉCRAN MOBILE / iOS
+           Présentation uniquement — aucune logique d'authentification
+           ou de sécurité n'est modifiée.
+        ====================================================== */
+        .ks-login-page {
+          box-sizing: border-box !important;
+          width: 100% !important;
+          min-width: 0 !important;
+          min-height: 100vh !important;
+          min-height: 100svh !important;
+          min-height: 100dvh !important;
+          overflow-x: clip !important;
+        }
+        .ks-login-page *,
+        .ks-login-page *::before,
+        .ks-login-page *::after {
+          box-sizing: border-box;
+        }
+
+        @media (max-width: 700px) {
+          .ks-login-page {
+            position: relative !important;
+            display: flex !important;
+            align-items: stretch !important;
+            justify-content: center !important;
+            width: 100% !important;
+            max-width: 100% !important;
+            min-height: 100vh !important;
+            min-height: 100svh !important;
+            min-height: 100dvh !important;
+            height: auto !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            overflow-x: hidden !important;
+            overflow-y: auto !important;
+            -webkit-overflow-scrolling: touch;
+            overscroll-behavior-y: contain;
+          }
+          .ks-login-page > .ks-login-shell {
+            display: flex !important;
+            flex: 1 0 auto !important;
+            flex-direction: column !important;
+            width: 100% !important;
+            max-width: none !important;
+            min-width: 0 !important;
+            min-height: 100vh !important;
+            min-height: 100svh !important;
+            min-height: 100dvh !important;
+            height: auto !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            border: 0 !important;
+            border-radius: 0 !important;
+            box-shadow: none !important;
+            overflow: visible !important;
+          }
+          .ks-login-topline,
+          .ks-login-brand-panel {
+            display: none !important;
+          }
+          .ks-login-layout {
+            display: flex !important;
+            flex: 1 0 auto !important;
+            flex-direction: column !important;
+            align-items: stretch !important;
+            justify-content: center !important;
+            width: 100% !important;
+            min-height: 100vh !important;
+            min-height: 100svh !important;
+            min-height: 100dvh !important;
+            margin: 0 !important;
+            padding: 0 !important;
+          }
+          .ks-login-form-panel {
+            display: flex !important;
+            flex: 1 0 auto !important;
+            flex-direction: column !important;
+            justify-content: center !important;
+            width: 100% !important;
+            max-width: 560px !important;
+            min-width: 0 !important;
+            min-height: 100vh !important;
+            min-height: 100svh !important;
+            min-height: 100dvh !important;
+            height: auto !important;
+            margin: 0 auto !important;
+            padding: max(28px, env(safe-area-inset-top)) 24px
+              max(24px, env(safe-area-inset-bottom)) !important;
+            border: 0 !important;
+            border-radius: 0 !important;
+            box-shadow: none !important;
+            overflow: visible !important;
+          }
+          .ks-login-header,
+          .ks-login-form,
+          .ks-login-divider,
+          .ks-login-create,
+          .ks-login-home,
+          .ks-login-security,
+          .ks-login-footer {
+            width: 100% !important;
+            max-width: 100% !important;
+          }
+          .ks-login-header { margin-top: 0 !important; }
+          .ks-login-input input {
+            min-width: 0 !important;
+            font-size: 16px !important;
+          }
+          .ks-login-submit,
+          .ks-login-create,
+          .ks-login-home {
+            min-height: 48px !important;
+            height: auto !important;
+            font-size: 14px !important;
+            touch-action: manipulation;
+            -webkit-tap-highlight-color: transparent;
+          }
+          .ks-login-eye,
+          .ks-notification-close {
+            min-width: 40px !important;
+            min-height: 40px !important;
+          }
+          .ks-notification {
+            top: max(12px, env(safe-area-inset-top)) !important;
+            right: max(12px, env(safe-area-inset-right)) !important;
+            left: max(12px, env(safe-area-inset-left)) !important;
+            width: auto !important;
+            max-width: none !important;
+          }
+        }
+
+        @media (max-width: 380px) {
+          .ks-login-form-panel {
+            padding-right: 18px !important;
+            padding-left: 18px !important;
+          }
+        }
+        @media (max-height: 620px) and (max-width: 700px) {
+          .ks-login-form-panel {
+            justify-content: flex-start !important;
+            padding-top: max(18px, env(safe-area-inset-top)) !important;
+            padding-bottom: max(18px, env(safe-area-inset-bottom)) !important;
+          }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .ks-login-page *,
+          .ks-login-page *::before,
+          .ks-login-page *::after {
+            scroll-behavior: auto !important;
+            animation-duration: .01ms !important;
+            animation-iteration-count: 1 !important;
+            transition-duration: .01ms !important;
+          }
+        }
+
       `}</style>
     </main>
   );

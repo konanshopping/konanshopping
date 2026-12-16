@@ -70,6 +70,21 @@ import SeoBreadcrumb from "../components/SeoBreadcrumb";
 
 
 
+function BoutiqueProductSkeleton() {
+  return (
+    <div className="konan-product-skeleton" aria-hidden="true">
+      <div className="konan-skeleton-image" />
+      <div className="konan-skeleton-line konan-skeleton-title" />
+      <div className="konan-skeleton-line konan-skeleton-short" />
+      <div className="konan-skeleton-price" />
+      <div className="konan-skeleton-actions">
+        <div className="konan-skeleton-button" />
+        <div className="konan-skeleton-button konan-skeleton-button-dark" />
+      </div>
+    </div>
+  );
+}
+
 function Boutique() {
 
 // ======================================================
@@ -231,6 +246,9 @@ const selectedBrand =
 
   const [products, setProducts] = useState([]);
   const [isLoadingProducts, setIsLoadingProducts] = useState(true);
+  const [isSearchLoading, setIsSearchLoading] = useState(false);
+  const [visibleProductCount, setVisibleProductCount] = useState(12);
+  const [isLoadingMoreSkeletons, setIsLoadingMoreSkeletons] = useState(false);
   const [viewportWidth, setViewportWidth] = useState(
     () => typeof window !== "undefined" ? window.innerWidth : 1024
   );
@@ -242,12 +260,23 @@ const selectedBrand =
   const [floatingCartAnimationKey, setFloatingCartAnimationKey] = useState(0);
 
   useEffect(() => {
-    const updateViewportWidth = () => setViewportWidth(window.innerWidth);
+    let resizeFrame = null;
+    const updateViewportWidth = () => {
+      if (resizeFrame !== null) return;
+      resizeFrame = window.requestAnimationFrame(() => {
+        resizeFrame = null;
+        setViewportWidth((current) => {
+          const nextWidth = window.innerWidth;
+          return current === nextWidth ? current : nextWidth;
+        });
+      });
+    };
     window.addEventListener("resize", updateViewportWidth, { passive: true });
     window.addEventListener("orientationchange", updateViewportWidth, { passive: true });
     return () => {
       window.removeEventListener("resize", updateViewportWidth);
       window.removeEventListener("orientationchange", updateViewportWidth);
+      if (resizeFrame !== null) window.cancelAnimationFrame(resizeFrame);
     };
   }, []);
 
@@ -542,18 +571,12 @@ const [cartSyncReady, setCartSyncReady] = useState(() => !readStoredUser()?._id)
 
   // TOTAL PANIER
 
-const total = cart.reduce(
-
-  (acc, item) =>
-
-    acc +
-
-    (Number(item.price) || 0) *
-
-    (Number(item.quantity) || 1),
-
-  0
-
+const total = useMemo(
+  () => cart.reduce(
+    (acc, item) => acc + (Number(item.price) || 0) * (Number(item.quantity) || 1),
+    0
+  ),
+  [cart]
 );
 
 
@@ -794,25 +817,15 @@ useEffect(() => {
 
 
 
-  const similarProducts =
-
-    selectedProduct
-
-      ? products.filter(
-
-          (p) =>
-
-            p.category ===
-
-              selectedProduct.category &&
-
-            p._id !==
-
-              selectedProduct._id
-
+  const similarProducts = useMemo(
+    () => selectedProduct
+      ? products.filter((product) =>
+          product.category === selectedProduct.category &&
+          product._id !== selectedProduct._id
         )
-
-      : [];
+      : [],
+    [products, selectedProduct]
+  );
 
 
 
@@ -820,90 +833,18 @@ useEffect(() => {
 
 
 
-  const filteredProducts =
+  const filteredProducts = useMemo(() => {
+    const normalizedSearch = appliedSearch.trim().toLowerCase();
+    const normalizedBrand = selectedBrand ? selectedBrand.toLowerCase() : "";
 
-  products.filter((product) => {
-
-
-
-    const matchCategory =
-
-      selectedCategory === "Tous"
-
-        ? true
-
-        : product.category ===
-
-          selectedCategory;
-
-
-
-    const matchSearch =
-
-      product.name
-
-        .toLowerCase()
-
-        .includes(
-
-          appliedSearch.toLowerCase()
-
-        );
-
-
-
-    const matchBrand =
-
-      selectedBrand
-
-        ? product.name
-
-            .toLowerCase()
-
-            .includes(
-
-              selectedBrand.toLowerCase()
-
-            )
-
-        : true;
-
-
-
-    return (
-
-      matchCategory &&
-
-      matchSearch &&
-
-      matchBrand
-
-    );
-
-
-
-});
-
-
-
-console.log(
-
-  "Recherche appliquée:",
-
-  appliedSearch
-
-);
-
-
-
-console.log(
-
-  "Résultats:",
-
-  filteredProducts.length
-
-);
-
+    return products.filter((product) => {
+      const productName = String(product?.name || "").toLowerCase();
+      const matchCategory = selectedCategory === "Tous" || product.category === selectedCategory;
+      const matchSearch = !normalizedSearch || productName.includes(normalizedSearch);
+      const matchBrand = !normalizedBrand || productName.includes(normalizedBrand);
+      return matchCategory && matchSearch && matchBrand;
+    });
+  }, [products, selectedCategory, selectedBrand, appliedSearch]);
 
 
 const randomProducts = useMemo(
@@ -916,17 +857,7 @@ const randomProducts = useMemo(
 
     ),
 
-  [
-
-    products,
-
-    selectedCategory,
-
-    selectedBrand,
-
-    appliedSearch
-
-  ]
+  [filteredProducts]
 
 );
 
@@ -941,13 +872,54 @@ const displayedProducts =
     : randomProducts;
 
   const productsPerHorizontalRow = Math.max(2, Math.ceil(viewportWidth / 380) * 2);
+  const visibleDisplayedProducts = useMemo(
+    () => displayedProducts.slice(0, visibleProductCount),
+    [displayedProducts, visibleProductCount]
+  );
   const productRows = useMemo(() => {
     const rows = [];
-    for (let index = 0; index < displayedProducts.length; index += productsPerHorizontalRow) {
-      rows.push(displayedProducts.slice(index, index + productsPerHorizontalRow));
+    for (let index = 0; index < visibleDisplayedProducts.length; index += productsPerHorizontalRow) {
+      rows.push(visibleDisplayedProducts.slice(index, index + productsPerHorizontalRow));
     }
     return rows;
-  }, [displayedProducts, productsPerHorizontalRow]);
+  }, [visibleDisplayedProducts, productsPerHorizontalRow]);
+
+  // Chargement progressif déclenché lorsque le client approche du bas des produits.
+  useEffect(() => {
+    if (isLoadingProducts || isSearchLoading || isLoadingMoreSkeletons) return undefined;
+    if (visibleProductCount >= displayedProducts.length) return undefined;
+    const sentinel = document.getElementById("konan-boutique-load-more-sentinel");
+    if (!sentinel || typeof IntersectionObserver === "undefined") return undefined;
+
+    let active = true;
+    const observer = new IntersectionObserver((entries) => {
+      if (!active || !entries.some((entry) => entry.isIntersecting)) return;
+      setIsLoadingMoreSkeletons(true);
+      observer.disconnect();
+    }, { root: null, rootMargin: "420px 0px", threshold: 0.01 });
+
+    observer.observe(sentinel);
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
+  }, [displayedProducts.length, visibleProductCount, isLoadingProducts, isSearchLoading, isLoadingMoreSkeletons]);
+
+  // Les squelettes restent visibles pendant le court délai de préparation du lot suivant.
+  useEffect(() => {
+    if (!isLoadingMoreSkeletons) return undefined;
+    const loadingTimer = window.setTimeout(() => {
+      setVisibleProductCount((current) => Math.min(current + 8, displayedProducts.length));
+      setIsLoadingMoreSkeletons(false);
+    }, 480);
+    return () => window.clearTimeout(loadingTimer);
+  }, [isLoadingMoreSkeletons, displayedProducts.length]);
+
+  // Repartir du premier lot après une nouvelle recherche ou un changement de filtre.
+  useEffect(() => {
+    setVisibleProductCount(12);
+    setIsLoadingMoreSkeletons(false);
+  }, [selectedCategory, selectedBrand, appliedSearch]);
 
 
 
@@ -958,6 +930,52 @@ const displayedProducts =
       <>
     <style>{`
       @keyframes konanBoutiqueSpin { to { transform: rotate(360deg); } }
+      @keyframes konanSkeletonShimmer {
+        0% { background-position: 180% 0; }
+        100% { background-position: -180% 0; }
+      }
+      .konan-products-horizontal-row {
+        contain: layout style;
+      }
+      .konan-product-card {
+        backface-visibility: hidden;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .konan-product-card, .konan-product-card * {
+          scroll-behavior: auto !important;
+          animation-duration: 0.01ms !important;
+          transition-duration: 0.01ms !important;
+        }
+      }
+      .konan-product-skeleton {
+        width: 100%; height: 100%; min-height: 330px; box-sizing: border-box;
+        padding: 12px; border: 1px solid #eef2ff; border-radius: 18px;
+        background: #fff; box-shadow: 0 8px 24px rgba(30,41,59,.055);
+        display: flex; flex-direction: column; gap: 11px; overflow: hidden;
+      }
+      .konan-skeleton-image, .konan-skeleton-line, .konan-skeleton-price,
+      .konan-skeleton-button {
+        background: linear-gradient(100deg,#edf1f7 20%,#f8faff 38%,#edf1f7 56%);
+        background-size: 220% 100%; animation: konanSkeletonShimmer 1.35s ease-in-out infinite;
+        border-radius: 10px;
+      }
+      .konan-skeleton-image { width: 100%; height: 150px; flex: 0 0 auto; border-radius: 13px; }
+      .konan-skeleton-line { height: 12px; }
+      .konan-skeleton-title { width: 88%; margin-top: 2px; }
+      .konan-skeleton-short { width: 58%; }
+      .konan-skeleton-price { width: 42%; height: 20px; margin-top: 3px; }
+      .konan-skeleton-actions { display: flex; gap: 8px; margin-top: auto; }
+      .konan-skeleton-button { height: 38px; flex: 1; border-radius: 11px; }
+      .konan-skeleton-button-dark { opacity: .72; }
+      @media (max-width: 767px) {
+        .konan-product-skeleton { min-height: 270px; padding: 8px; gap: 8px; }
+        .konan-skeleton-image { height: 118px; border-radius: 12px; }
+        .konan-skeleton-button { height: 32px; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .konan-skeleton-image, .konan-skeleton-line, .konan-skeleton-price,
+        .konan-skeleton-button { animation: none; }
+      }
       @keyframes konanSearchNoticeIn {
         from { opacity: 0; transform: translate(-50%, -8px); }
         to { opacity: 1; transform: translate(-50%, 0); }
@@ -2185,9 +2203,12 @@ const displayedProducts =
 
     setSearchNotice("");
     setSearchButtonState("loading");
+    setIsSearchLoading(true);
 
     window.setTimeout(() => {
+      setVisibleProductCount(12);
       setAppliedSearch(query);
+      setIsSearchLoading(false);
       setSearchButtonState("success");
       window.setTimeout(() => setSearchButtonState("idle"), 1300);
     }, 650);
@@ -2365,6 +2386,8 @@ const displayedProducts =
         onClick={() => {
           setSearch("");
           setAppliedSearch("");
+          setVisibleProductCount(12);
+          setIsSearchLoading(false);
         }}
         style={{
           border: "none",
@@ -5441,21 +5464,18 @@ className="categoriesSlider"
     minWidth: 0,
   }}
 >
-  {isLoadingProducts ? (
-    <div role="status" aria-live="polite" style={{
-      minHeight: "220px", display: "flex", flexDirection: "column",
-      alignItems: "center", justifyContent: "center", gap: "14px",
-      padding: "28px 16px", background: "rgba(255,255,255,.82)",
-      border: "1px solid #e8edff", borderRadius: "22px",
-      boxShadow: "0 12px 30px rgba(30,41,59,.06)",
-    }}>
-      <div className="konan-boutique-spinner" />
-      <strong style={{ color: "#27346b", fontSize: "15px", textAlign: "center" }}>
-        Chargement de nos produits...
-      </strong>
-      <span style={{ color: "#6b7280", fontSize: "12px", textAlign: "center" }}>
-        Nous préparons votre sélection KONAN SHOPPING
-      </span>
+  {isLoadingProducts || isSearchLoading ? (
+    <div role="status" aria-live="polite" aria-label="Chargement des produits">
+      <div className="konan-products-horizontal-row">
+        {Array.from({ length: viewportWidth < 768 ? 4 : 6 }).map((_, index) => (
+          <div className="konan-product-link" key={`boutique-initial-skeleton-${index}`}>
+            <BoutiqueProductSkeleton />
+          </div>
+        ))}
+      </div>
+      <p style={{ margin: "4px 8px 0", color: "#6b7280", fontSize: "12px", fontWeight: 600 }}>
+        {isSearchLoading ? "Recherche de vos articles..." : "Chargement de nos produits..."}
+      </p>
     </div>
   ) : displayedProducts.length === 0 ? (
     products.length > 0 &&
@@ -5822,7 +5842,8 @@ height: "100%",
   <img
 
     src={product.image}
-
+    loading="lazy"
+    decoding="async"
      alt=""
 
     style={{
@@ -6562,6 +6583,20 @@ fontSize:
       </div>
     ))
   )}
+  {!isLoadingProducts && !isSearchLoading && displayedProducts.length > visibleProductCount && (
+    <>
+      {isLoadingMoreSkeletons && (
+        <div className="konan-products-horizontal-row" role="status" aria-label="Chargement de produits supplémentaires">
+          {Array.from({ length: Math.min(8, displayedProducts.length - visibleProductCount) }).map((_, index) => (
+            <div className="konan-product-link" key={`boutique-more-skeleton-${visibleProductCount}-${index}`}>
+              <BoutiqueProductSkeleton />
+            </div>
+          ))}
+        </div>
+      )}
+      <div id="konan-boutique-load-more-sentinel" aria-hidden="true" style={{ width: "100%", height: "2px" }} />
+    </>
+  )}
       </div>
       </div>
       {/* POPUP */}
@@ -6986,7 +7021,8 @@ fontSize:
                       <img
 
                         src={item.image}
-
+                        loading="lazy"
+                        decoding="async"
                          alt=""
 
                         style={{

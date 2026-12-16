@@ -341,6 +341,9 @@ const [similarProducts,
 setSimilarProducts] =
   useState([]);
 
+// Chargement indépendant des recommandations similaires.
+const [similarProductsLoading, setSimilarProductsLoading] = useState(true);
+
  const reviews = product?.reviews || [];
 
 const totalReviews = reviews.length;
@@ -463,67 +466,56 @@ const getDisplayReferencePrice = (currentPrice) => {
 
 const getProduct = async () => {
   const safeId = normalizeProductId(id);
+  setProduct(null);
+  setSimilarProducts([]);
+  setSimilarProductsLoading(true);
 
   if (!safeId) {
-    setProduct(null);
+    setSimilarProductsLoading(false);
     return;
   }
 
   try {
-    const res = await api.get(
-      `/api/product/${encodeURIComponent(safeId)}`
-    );
-
+    const res = await api.get(`/api/product/${encodeURIComponent(safeId)}`);
     if (!res?.data || typeof res.data !== "object") {
       throw new Error("Réponse produit invalide.");
     }
 
     setProduct(res.data);
 
-    const response = await api.get("/api/products");
+    try {
+      const response = await api.get("/api/products");
+      const productList = Array.isArray(response?.data)
+        ? response.data
+        : Array.isArray(response?.data?.products)
+        ? response.data.products
+        : [];
 
-    const productList = Array.isArray(response?.data)
-      ? response.data
-      : Array.isArray(response?.data?.products)
-      ? response.data.products
-      : [];
-
-    const similar =
-  productList.filter(
-    (item) =>
-      item.category ===
-        res.data.category &&
-
-      item._id !==
-        res.data._id
-  );
-
-// =========================
-// MÉLANGE ALÉATOIRE
-// =========================
-// Tous les produits sont conservés.
-// Seul leur ordre est mélangé.
-
-const shuffledSimilar =
-  [...similar].sort(
-    () => Math.random() - 0.5
-  );
-
-setSimilarProducts(
-  shuffledSimilar
-);
-
-  }
-
-  catch (error) {
+      const similar = productList.filter(
+        (item) => item.category === res.data.category && item._id !== res.data._id
+      );
+      const shuffledSimilar = [...similar].sort(() => Math.random() - 0.5);
+      setSimilarProducts(shuffledSimilar);
+    } catch (similarError) {
+      if (import.meta.env?.DEV) {
+        console.warn(
+          "ProductDetails: échec du chargement des produits similaires.",
+          similarError?.userMessage || similarError?.message || "Erreur réseau"
+        );
+      }
+      setSimilarProducts([]);
+    } finally {
+      setSimilarProductsLoading(false);
+    }
+  } catch (error) {
     if (import.meta.env?.DEV) {
       console.warn(
         "ProductDetails: échec du chargement du produit.",
         error?.userMessage || error?.message || "Erreur réseau"
       );
     }
+    setSimilarProductsLoading(false);
   }
-
 };
 
 // =========================
@@ -551,233 +543,41 @@ if (!product)
   return (
     <>
       <style>{`
-        @keyframes spin {
-
-          from {
-            transform: rotate(0deg);
-          }
-
-          to {
-            transform: rotate(360deg);
-          }
-
+        @keyframes ksSkeletonShimmer {
+          0% { background-position: 180% 0; }
+          100% { background-position: -180% 0; }
         }
-
-        @keyframes pulse {
-
-          0%, 100% {
-            transform:
-              translate(-50%, -50%)
-              scale(1);
-
-            box-shadow:
-              0 0 10px
-              color-mix(in srgb, var(--season-primary, #2563eb) 15%, transparent);
-          }
-
-          50% {
-            transform:
-              translate(-50%, -50%)
-              scale(1.08);
-
-            box-shadow:
-              0 0 24px
-              color-mix(in srgb, var(--season-secondary, #3b82f6) 35%, transparent);
-          }
-
+        .ks-product-skeleton {
+          background: linear-gradient(90deg, #eef0f3 25%, #f8fafc 38%, #eef0f3 62%);
+          background-size: 400% 100%;
+          animation: ksSkeletonShimmer 1.35s ease-in-out infinite;
+          border-radius: 10px;
         }
-
-        @keyframes fade {
-
-          from {
-            opacity: 0;
-          }
-
-          to {
-            opacity: 1;
-          }
-
-        }
-
-        @keyframes shimmer {
-
-          0% {
-            background-position: -200% 0;
-          }
-
-          100% {
-            background-position: 200% 0;
-          }
-
+        @media (prefers-reduced-motion: reduce) {
+          .ks-product-skeleton { animation: none; }
         }
       `}</style>
-
-      <div
-        style={{
-          position: "fixed",
-
-          inset: 0,
-
-          background: "#fff",
-
-          display: "flex",
-
-          justifyContent: "center",
-
-          alignItems: "center",
-
-          flexDirection: "column",
-
-          zIndex: 999999,
-
-          animation: "fade .35s ease",
-        }}
-      >
-
-        {/* LOADER */}
-
-        <div
-          style={{
-            position: "relative",
-
-            width:
-              mobile
-                ? "74px"
-                : "90px",
-
-            height:
-              mobile
-                ? "74px"
-                : "90px",
-          }}
-        >
-
-          {/* CERCLE */}
-
-          <div
-            style={{
-              position: "absolute",
-
-              inset: 0,
-
-              border:
-                "3px solid color-mix(in srgb, var(--season-primary, #2563eb) 12%, white)",
-
-              borderTop:
-                "3px solid var(--season-primary, #2563eb)",
-
-              borderRight:
-                "3px solid var(--season-secondary, #3b82f6)",
-
-              borderRadius: "50%",
-
-              animation:
-                "spin .85s linear infinite",
-            }}
-          />
-
-          {/* LOGO */}
-
-          <div
-            style={{
-              position: "absolute",
-
-              top: "50%",
-
-              left: "50%",
-
-              transform:
-                "translate(-50%,-50%)",
-
-              width:
-                mobile
-                  ? "46px"
-                  : "56px",
-
-              height:
-                mobile
-                  ? "46px"
-                  : "56px",
-
-              borderRadius: "50%",
-
-              overflow: "hidden",
-
-              background: "#fff",
-
-              border: "2px solid #fff",
-
-              animation:
-                "pulse 1.8s ease-in-out infinite",
-
-              boxShadow:
-                "0 8px 22px color-mix(in srgb, var(--season-primary, #2563eb) 18%, transparent)",
-            }}
-          >
-
-            <img
-              src="/logo.jpg"
-
-              alt="Konan Shopping"
-
-              style={{
-                width: "100%",
-
-                height: "100%",
-
-                objectFit: "cover",
-
-                display: "block",
-
-              }}
-            />
-
+      <main aria-label="Chargement de la fiche produit" aria-busy="true" style={{ width: "100%", maxWidth: "1240px", boxSizing: "border-box", margin: "0 auto", padding: mobile ? "18px 12px 36px" : "32px 22px 50px" }}>
+        <div className="ks-product-skeleton" style={{ width: "110px", height: "14px", marginBottom: "22px" }} />
+        <div style={{ display: "grid", gridTemplateColumns: mobile ? "1fr" : "minmax(0, 1.05fr) minmax(0, .95fr)", gap: mobile ? "18px" : "34px", alignItems: "start" }}>
+          <div className="ks-product-skeleton" style={{ width: "100%", aspectRatio: mobile ? "1 / 1" : "1 / .88", borderRadius: "18px" }} />
+          <div style={{ display: "flex", flexDirection: "column", gap: "14px", paddingTop: mobile ? "0" : "8px" }}>
+            <div className="ks-product-skeleton" style={{ width: "32%", height: "13px" }} />
+            <div className="ks-product-skeleton" style={{ width: "88%", height: mobile ? "25px" : "32px" }} />
+            <div className="ks-product-skeleton" style={{ width: "58%", height: "18px" }} />
+            <div className="ks-product-skeleton" style={{ width: "42%", height: "30px", marginTop: "8px" }} />
+            <div style={{ display: "grid", gap: "9px", marginTop: "8px" }}>{[1, 2, 3].map((line) => <div key={line} className="ks-product-skeleton" style={{ width: line === 3 ? "62%" : "100%", height: "12px" }} />)}</div>
+            <div style={{ display: "flex", gap: "10px", marginTop: "12px" }}><div className="ks-product-skeleton" style={{ height: "48px", flex: 1, borderRadius: "12px" }} /><div className="ks-product-skeleton" style={{ height: "48px", width: "54px", borderRadius: "12px" }} /></div>
           </div>
-
         </div>
-
-        {/* TEXTE */}
-
-        <div
-          translate="no"
-          style={{
-            marginTop: "18px",
-
-            fontSize:
-              mobile
-                ? "11px"
-                : "12px",
-
-            fontStyle: "italic",
-
-            fontWeight: "600",
-
-            letterSpacing: "1.2px",
-
-            textTransform: "lowercase",
-
-            background:
-              "linear-gradient(90deg,#B8BCC8 20%,var(--season-primary, #2563eb) 50%,#B8BCC8 80%)",
-
-            backgroundSize:
-              "200% auto",
-
-            WebkitBackgroundClip:
-              "text",
-
-            WebkitTextFillColor:
-              "transparent",
-
-            animation:
-              "shimmer 1.8s linear infinite",
-
-            userSelect: "none",
-          }}
-        >
-          Chargement produits...
-        </div>
-
-      </div>
+        <section style={{ marginTop: mobile ? "30px" : "46px" }}>
+          <div className="ks-product-skeleton" style={{ width: "190px", height: "22px", marginBottom: "16px" }} />
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: mobile ? "10px" : "16px" }}>
+            {[1, 2, 3, 4].map((card) => <div key={card} style={{ background: "#fff", border: "1px solid #edf0f4", borderRadius: "16px", padding: "12px" }}><div className="ks-product-skeleton" style={{ width: "100%", aspectRatio: "1 / .82", marginBottom: "12px" }} /><div className="ks-product-skeleton" style={{ width: "88%", height: "13px", marginBottom: "9px" }} /><div className="ks-product-skeleton" style={{ width: "48%", height: "15px" }} /></div>)}
+          </div>
+        </section>
+        <p style={{ textAlign: "center", color: "#64748b", fontSize: "12px", fontWeight: 600, marginTop: "22px" }}>Chargement de votre produit…</p>
+      </main>
     </>
   );
 
@@ -3611,6 +3411,19 @@ Soyez le premier à donner votre avis ⭐
 
 {/* PRODUITS SIMILAIRES */}
 
+<style>{`
+  @keyframes ksSimilarShimmer {
+    0% { background-position: 180% 0; }
+    100% { background-position: -180% 0; }
+  }
+  .ks-similar-shimmer {
+    background: linear-gradient(90deg, #eef0f3 25%, #f8fafc 38%, #eef0f3 62%);
+    background-size: 400% 100%;
+    animation: ksSimilarShimmer 1.3s ease-in-out infinite;
+  }
+  @media (prefers-reduced-motion: reduce) { .ks-similar-shimmer { animation: none; } }
+`}</style>
+
 <div
   style={{
     marginTop: mobile ? "30px" : "40px",
@@ -3660,7 +3473,16 @@ Produits similaires
   }}
 >
 
-{similarProducts.map((item) => (
+{similarProductsLoading ? (
+  Array.from({ length: mobile ? 4 : 5 }, (_, index) => (
+    <div key={`similar-skeleton-${index}`} aria-hidden="true" style={{ background: "#fff", border: "1px solid #edf0f4", borderRadius: mobile ? "14px" : "16px", padding: mobile ? "9px" : "12px", overflow: "hidden", boxShadow: "0 6px 18px rgba(0,0,0,0.04)" }}>
+      <div className="ks-similar-shimmer" style={{ width: "100%", height: mobile ? "150px" : "220px", borderRadius: "10px" }} />
+      <div className="ks-similar-shimmer" style={{ width: "88%", height: "13px", marginTop: "13px", borderRadius: "6px" }} />
+      <div className="ks-similar-shimmer" style={{ width: "55%", height: "12px", marginTop: "9px", borderRadius: "6px" }} />
+      <div className="ks-similar-shimmer" style={{ width: "68%", height: "17px", marginTop: "12px", borderRadius: "6px" }} />
+    </div>
+  ))
+) : similarProducts.length > 0 ? similarProducts.map((item) => (
 
 <div
   key={item._id}
@@ -4077,7 +3899,11 @@ Ajouter
 
 </div>
 
-))}
+)) : (
+  <div style={{ gridColumn: "1 / -1", padding: "22px 14px", textAlign: "center", color: "#6b7280", background: "#f9fafb", borderRadius: "14px", fontSize: "13px", fontWeight: 600 }}>
+    Aucun produit similaire disponible pour le moment.
+  </div>
+)}
 
 </div>
 

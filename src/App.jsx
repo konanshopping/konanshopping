@@ -412,12 +412,31 @@ function Home() {
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
 
   useEffect(() => {
-    const updateViewportWidth = () => setViewportWidth(window.innerWidth);
-    window.addEventListener("resize", updateViewportWidth, { passive: true });
-    return () => window.removeEventListener("resize", updateViewportWidth);
-  }, []);
+    let resizeFrame = null;
 
-  console.log("HOME RENDER");
+    const updateViewportWidth = () => {
+      if (resizeFrame !== null) {
+        window.cancelAnimationFrame(resizeFrame);
+      }
+
+      resizeFrame = window.requestAnimationFrame(() => {
+        const nextWidth = window.innerWidth;
+        setViewportWidth((currentWidth) =>
+          currentWidth === nextWidth ? currentWidth : nextWidth
+        );
+        resizeFrame = null;
+      });
+    };
+
+    window.addEventListener("resize", updateViewportWidth, { passive: true });
+
+    return () => {
+      window.removeEventListener("resize", updateViewportWidth);
+      if (resizeFrame !== null) {
+        window.cancelAnimationFrame(resizeFrame);
+      }
+    };
+  }, []);
 
   const navigate = useNavigate();
 
@@ -965,6 +984,13 @@ useState([]);
  const [search, setSearch] = useState("");
 const [searchQuery, setSearchQuery] = useState("");
 const [searchClicked, setSearchClicked] = useState(false);
+const [searchDone, setSearchDone] = useState(false);
+
+useEffect(() => {
+  if (!searchDone) return;
+  const timer = window.setTimeout(() => setSearchDone(false), 1800);
+  return () => window.clearTimeout(timer);
+}, [searchDone]);
 
 const SpeechRecognition =
   window.SpeechRecognition ||
@@ -1411,11 +1437,9 @@ useEffect(() => {
         if (now - lastRevealAt < 500) return;
 
         lastRevealAt = now;
+        // Affiche d'abord les cartes squelettes ; le lot réel est ajouté
+        // après leur courte animation de préparation.
         setLoadingMoreProducts(true);
-
-        setVisibleProducts((current) =>
-          Math.min(current + 8, availableProducts)
-        );
 
       }
     });
@@ -1434,30 +1458,37 @@ useEffect(() => {
 
 }, [visibleProducts, productsForDisplay.length, loadingMoreProducts]);
 
-// Le spinner ne disparaît qu'après le rendu effectif du nouveau lot.
-// Deux frames laissent React/DOM peindre les cartes avant de le retirer.
-// Les 350 ms minimum évitent un clignotement trop bref sur les appareils rapides.
+// Les cartes squelettes restent visibles pendant la préparation du lot suivant.
+// Le nouveau lot réel est ensuite inséré, puis le skeleton disparaît après peinture.
 useEffect(() => {
   if (!loadingMoreProducts) return;
 
+  let revealTimer = null;
   let firstFrame = null;
   let secondFrame = null;
-  let spinnerTimer = null;
+  let finishTimer = null;
 
-  firstFrame = window.requestAnimationFrame(() => {
-    secondFrame = window.requestAnimationFrame(() => {
-      spinnerTimer = window.setTimeout(() => {
-        setLoadingMoreProducts(false);
-      }, 350);
+  revealTimer = window.setTimeout(() => {
+    setVisibleProducts((current) =>
+      Math.min(current + 8, productsForDisplay.length)
+    );
+
+    firstFrame = window.requestAnimationFrame(() => {
+      secondFrame = window.requestAnimationFrame(() => {
+        finishTimer = window.setTimeout(() => {
+          setLoadingMoreProducts(false);
+        }, 280);
+      });
     });
-  });
+  }, 520);
 
   return () => {
+    if (revealTimer !== null) window.clearTimeout(revealTimer);
     if (firstFrame !== null) window.cancelAnimationFrame(firstFrame);
     if (secondFrame !== null) window.cancelAnimationFrame(secondFrame);
-    if (spinnerTimer !== null) window.clearTimeout(spinnerTimer);
+    if (finishTimer !== null) window.clearTimeout(finishTimer);
   };
-}, [loadingMoreProducts]);
+}, [loadingMoreProducts, productsForDisplay.length]);
 
 useEffect(() => {
 
@@ -1483,82 +1514,51 @@ useEffect(() => {
 
 }, []);
 
-const searchProducts =
-async()=>{
+const searchProducts = async () => {
+  if (loading) return;
 
+  const hasImage = Boolean(image);
+  const hasText = Boolean(search.trim());
+  if (!hasImage && !hasText) {
+    setShowAlert(true);
+    return;
+  }
+
+  setSearchDone(false);
   setSearchClicked(true);
-setSearchQuery(search);
+  setSearchQuery(search);
+  const loadingStartedAt = Date.now();
+  setLoading(true);
 
-try{
+  try {
+    // Recherche par image : endpoint, payload et authentification inchangés.
+    if (image) {
+      const formData = new FormData();
+      formData.append("image", image);
+      const res = await axios.post(
+        "https://konanshopping.com/api/products/ai-search",
+        formData,
+        { headers: authHeaders }
+      );
+      console.log(res.data);
+      setAiProducts(res.data.products);
+    } else if (search.trim() !== "") {
+      // Recherche texte : conserve le filtrage existant.
+      setSearchClicked(true);
+      setSearchQuery(search);
+    }
 
-setLoading(true);
-
-// =====================
-// SI IMAGE
-// =====================
-
-if(image){
-
-const formData =
-new FormData();
-
-formData.append(
-"image",
-image
-);
-
-const res =
-await axios.post(
-
-"https://konanshopping.com/api/products/ai-search",
-
-formData,
-
-{ headers: authHeaders }
-
-);
-
-console.log(res.data);
-
-setAiProducts(
-res.data.products
-);
-
-}
-
-// =====================
-// SI TEXTE
-// =====================
-
-else if(search.trim() !== ""){
-
-setSearchClicked(true);
-setSearchQuery(search);
-
-}
-
-// =====================
-// RIEN
-// =====================
-
-else{
-
-  setShowAlert(true);
-
-}
-
-setLoading(false);
-
-}
-
-catch(err){
-
-console.log(err);
-
-setLoading(false);
-
-}
-
+    // Laisse le temps à l'animation d'être visible, même pour une recherche rapide.
+    const elapsed = Date.now() - loadingStartedAt;
+    if (elapsed < 550) {
+      await new Promise((resolve) => window.setTimeout(resolve, 550 - elapsed));
+    }
+    setSearchDone(true);
+  } catch (err) {
+    console.log(err);
+  } finally {
+    setLoading(false);
+  }
 };
 
 if (
@@ -1622,6 +1622,69 @@ if (
       isolation: isolate;
     }
 
+    /* Cadre discret et espacements pour les petits écrans. */
+    .konan-home-page {
+      border-left: 1px solid rgba(100, 116, 139, .16);
+      border-right: 1px solid rgba(100, 116, 139, .16);
+      box-shadow: 0 0 24px rgba(15, 23, 42, .035);
+      box-sizing: border-box;
+    }
+    .konan-search-dots {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      min-width: 25px;
+    }
+    .konan-search-dots span {
+      width: 5px; height: 5px; border-radius: 50%;
+      background: currentColor;
+      animation: konan-search-dot 900ms ease-in-out infinite;
+    }
+    .konan-search-dots span:nth-child(2) { animation-delay: 140ms; }
+    .konan-search-dots span:nth-child(3) { animation-delay: 280ms; }
+    @keyframes konan-search-dot {
+      0%, 60%, 100% { transform: translateY(0); opacity: .55; }
+      30% { transform: translateY(-4px); opacity: 1; }
+    }
+    .konan-search-skeleton-grid {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px; width: 100%; padding: 12px 0 18px;
+    }
+    .konan-search-skeleton-card {
+      min-width: 0; overflow: hidden; border: 1px solid #e8edf4;
+      border-radius: 14px; background: #fff; padding: 9px;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, .045);
+    }
+    .konan-search-skeleton-shape {
+      display: block; border-radius: 8px;
+      background: linear-gradient(100deg, #edf1f6 20%, #f8fafc 38%, #edf1f6 56%);
+      background-size: 220% 100%; animation: konan-skeleton-shimmer 1.25s ease-in-out infinite;
+    }
+    .konan-search-skeleton-image { width: 100%; aspect-ratio: 1 / .88; }
+    .konan-search-skeleton-line { height: 10px; margin-top: 10px; }
+    .konan-search-skeleton-line.short { width: 58%; }
+    @keyframes konan-skeleton-shimmer {
+      0% { background-position: 100% 0; }
+      100% { background-position: -100% 0; }
+    }
+    @media (max-width: 767px) {
+      .konan-home-page {
+        width: calc(100% - 24px) !important;
+        max-width: calc(100% - 24px) !important;
+        margin-left: auto !important;
+        margin-right: auto !important;
+        padding-left: 10px !important;
+        padding-right: 10px !important;
+        border-radius: 16px;
+        background: #fff;
+      }
+      .konan-search-skeleton-grid { gap: 9px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .konan-search-dots span, .konan-search-skeleton-shape { animation: none !important; }
+    }
+
     .konan-home-page > * {
       min-width: 0;
       max-width: 100%;
@@ -1637,16 +1700,98 @@ if (
         max-width: 100%;
       }
 
-      .konan-home-page {
-        padding-left: max(0px, env(safe-area-inset-left, 0px));
-        padding-right: max(0px, env(safe-area-inset-right, 0px));
-      }
-
       .konan-seasonal-header {
         left: 0;
         right: 0;
         width: 100%;
         max-width: 100%;
+      }
+    }
+
+    /* Skeletons premium : même silhouette que les vraies cartes, avec reflet animé. */
+    @keyframes konanSkeletonShimmer {
+      0% { background-position: 180% 0; }
+      100% { background-position: -180% 0; }
+    }
+
+    @keyframes konanSkeletonFloat {
+      0%, 100% { transform: translateY(0); opacity: .88; }
+      50% { transform: translateY(-2px); opacity: 1; }
+    }
+
+    .konan-product-skeleton {
+      background: var(--season-surface, #fff);
+      border: 1px solid #e9edf3;
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, .045);
+      pointer-events: none;
+      user-select: none;
+    }
+
+    .konan-skeleton-shimmer {
+      background: linear-gradient(100deg, #edf0f5 15%, #f8fafc 32%, #e7ebf2 48%, #f8fafc 64%, #edf0f5 82%);
+      background-size: 240% 100%;
+      animation: konanSkeletonShimmer 1.35s ease-in-out infinite;
+    }
+
+    .konan-skeleton-image {
+      position: relative;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      background: radial-gradient(ellipse at 50% 42%, #fff 0%, #f4f6fa 58%, #edf1f6 100%);
+    }
+
+    .konan-skeleton-product-art {
+      position: relative;
+      width: 43%;
+      height: 62%;
+      border-radius: 18px;
+      background: linear-gradient(145deg, rgba(255,255,255,.96), rgba(218,225,235,.78));
+      box-shadow: 0 12px 24px rgba(41, 55, 77, .10), inset 0 1px 2px rgba(255,255,255,.95);
+      animation: konanSkeletonFloat 2.4s ease-in-out infinite;
+    }
+
+    .konan-skeleton-product-art::before {
+      content: "";
+      position: absolute;
+      width: 54%;
+      height: 8%;
+      left: 23%;
+      top: 13%;
+      border-radius: 99px;
+      background: rgba(174, 185, 201, .38);
+    }
+
+    .konan-skeleton-product-art::after {
+      content: "";
+      position: absolute;
+      width: 34%;
+      height: 34%;
+      left: 33%;
+      top: 34%;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #fff, #d9e0ea 75%);
+      box-shadow: 0 2px 8px rgba(71, 85, 105, .10);
+    }
+
+    .konan-skeleton-line {
+      height: 9px;
+      border-radius: 99px;
+      margin-bottom: 9px;
+    }
+
+    .konan-skeleton-line.short { width: 38%; height: 7px; }
+    .konan-skeleton-line.medium { width: 72%; }
+    .konan-skeleton-line.long { width: 94%; }
+    .konan-skeleton-line.price { width: 48%; height: 13px; margin-top: 12px; }
+
+    @media (prefers-reduced-motion: reduce) {
+      .konan-skeleton-shimmer, .konan-skeleton-product-art {
+        animation: none !important;
       }
     }
 
@@ -1756,8 +1901,10 @@ if (
         minHeight: "100dvh",
         background: "var(--season-page, #f5f5f7)",
         fontFamily: "Arial",
-        width: "100%",
-        maxWidth: "100%",
+        width: viewportWidth < 768 ? "calc(100% - 24px)" : "100%",
+        maxWidth: viewportWidth < 768 ? "calc(100% - 24px)" : "100%",
+        marginLeft: viewportWidth < 768 ? "auto" : undefined,
+        marginRight: viewportWidth < 768 ? "auto" : undefined,
         minWidth: 0,
         overflowX: "clip",
         boxSizing: "border-box",
@@ -2162,6 +2309,7 @@ if (
 
 <button
   type="button"
+  disabled={loading}
   onClick={(e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -2175,11 +2323,14 @@ if (
     searchProducts();
   }}
   style={{
-    width: "42px",
+    width: search.trim() ? "104px" : "42px",
     height: "42px",
     border: "none",
-    background: "var(--season-primary, #4B2E83)",
+    background: searchDone ? "#16A34A" : "var(--season-primary, #4B2E83)",
     color: "#FFFFFF",
+    fontSize: "12px",
+    fontWeight: 800,
+    transition: "width .22s ease, background .22s ease",
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
@@ -2190,7 +2341,11 @@ if (
   }}
 >
   {loading ? (
-    <FaSpinner className="spin" size={13} />
+    <span className="konan-search-dots" aria-label="Recherche en cours"><span /><span /><span /></span>
+  ) : searchDone ? (
+    <span>Fait</span>
+  ) : search.trim() ? (
+    <span>Rechercher</span>
   ) : (
     <FaSearch size={14} />
   )}
@@ -2805,6 +2960,7 @@ if (
 
         <button
   type="button"
+  disabled={loading}
 
   onClick={(e) => {
 
@@ -2822,15 +2978,21 @@ if (
   }}
 
   style={{
-    width: "42px",
+    width: search.trim() ? "104px" : "42px",
 
     height: "42px",
 
     border: "none",
 
-    background: "var(--season-primary, #4B2E83)",
+    background: searchDone ? "#16A34A" : "var(--season-primary, #4B2E83)",
 
     color: "#FFFFFF",
+
+    fontSize: "12px",
+
+    fontWeight: 800,
+
+    transition: "width .22s ease, background .22s ease",
 
     display: "flex",
 
@@ -2850,14 +3012,13 @@ if (
   }}
 >
   {loading ? (
-    <FaSpinner
-      className="spin"
-      size={13}
-    />
+    <span className="konan-search-dots" aria-label="Recherche en cours"><span /><span /><span /></span>
+  ) : searchDone ? (
+    <span>Fait</span>
+  ) : search.trim() ? (
+    <span>Rechercher</span>
   ) : (
-    <FaSearch
-      size={14}
-    />
+    <FaSearch size={14} />
   )}
 </button>
 
@@ -3396,8 +3557,9 @@ if (
     disabled={loading}
     style={{
       border: "none",
-      background:
-        "linear-gradient(135deg,#4B2E83,#6D28D9)",
+      background: searchDone
+        ? "#16A34A"
+        : "linear-gradient(135deg,#4B2E83,#6D28D9)",
       color: "#FFFFFF",
       height: "38px",
       minWidth: image ? "38px" : "95px",
@@ -3419,12 +3581,11 @@ if (
 
     {loading ? (
       <>
-        <FaSpinner
-          className="spin"
-          size={11}
-        />
-        {!image && "Recherche..."}
+        <span className="konan-search-dots" aria-label="Recherche en cours"><span /><span /><span /></span>
+        {!image && "Recherche"}
       </>
+    ) : searchDone ? (
+      <span>Fait</span>
     ) : (
       <>
         <FaSearch size={11} />
@@ -4095,6 +4256,18 @@ Essayez une autre image ou utilisez une photo plus claire pour améliorer la rec
 
 </div>
 
+)}
+
+{loading && (
+  <div className="konan-search-skeleton-grid" role="status" aria-live="polite" aria-label="Chargement des produits">
+    {Array.from({ length: 4 }).map((_, index) => (
+      <div className="konan-search-skeleton-card" key={`search-skeleton-${index}`}>
+        <span className="konan-search-skeleton-shape konan-search-skeleton-image" />
+        <span className="konan-search-skeleton-shape konan-search-skeleton-line" />
+        <span className="konan-search-skeleton-shape konan-search-skeleton-line short" />
+      </div>
+    ))}
+  </div>
 )}
 
 {productsForDisplay.slice(0, visibleProducts)
@@ -4855,32 +5028,51 @@ addedProduct === product._id
     role="status"
     aria-live="polite"
     aria-label="Chargement des produits suivants"
-    style={{
-      width: "100%",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: "12px",
-      padding: "22px 14px 28px",
-      boxSizing: "border-box",
-    }}
+    style={{ width: "100%", display: "flex", flexDirection: "column", gap: "14px", padding: "4px 0 22px", boxSizing: "border-box" }}
   >
-    <div className="konan-loading-spinner" />
-    <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
-      <span
-        className="konan-loading-pulse"
-        style={{
-          color: "#30205F",
-          fontSize: "13px",
-          fontWeight: 800,
-          letterSpacing: ".1px",
-        }}
-      >
-        Préparation des produits
-      </span>
-      <span style={{ color: "#8A8498", fontSize: "11px" }}>
-        Encore quelques articles arrivent…
-      </span>
+    {Array.from({ length: Math.ceil(Math.min(8, Math.max(0, productsForDisplay.length - visibleProducts)) / productsPerHorizontalRow) || 1 }).map((_, rowIndex) => {
+      const remaining = Math.max(0, productsForDisplay.length - visibleProducts);
+      const count = Math.min(productsPerHorizontalRow, Math.max(1, remaining - rowIndex * productsPerHorizontalRow));
+      return (
+        <div
+          key={`konan-skeleton-row-${rowIndex}`}
+          className="konan-products-horizontal-row"
+          style={{ display: "flex", flexDirection: "row", flexWrap: "nowrap", gap: viewportWidth < 600 ? "10px" : "14px", width: "100%", minWidth: 0, overflow: "hidden", paddingBottom: "8px", boxSizing: "border-box" }}
+        >
+          {Array.from({ length: count }).map((__, cardIndex) => (
+            <div
+              key={`konan-skeleton-card-${rowIndex}-${cardIndex}`}
+              className="konan-product-skeleton"
+              aria-hidden="true"
+              style={{
+                flex: viewportWidth < 600 ? "0 0 calc((100% - 10px) / 2)" : viewportWidth < 1024 ? "0 0 min(42vw, 320px)" : "0 0 clamp(230px, 22vw, 340px)",
+                minWidth: viewportWidth < 600 ? 0 : "230px",
+                maxWidth: viewportWidth < 600 ? "none" : "340px",
+                boxSizing: "border-box",
+              }}
+            >
+              <div className="konan-skeleton-image" style={{ height: viewportWidth < 380 ? "132px" : viewportWidth < 600 ? "148px" : viewportWidth < 768 ? "170px" : "230px" }}>
+                <div className="konan-skeleton-product-art" />
+                <div className="konan-skeleton-shimmer" style={{ position: "absolute", inset: 0, opacity: .28 }} />
+              </div>
+              <div style={{ padding: viewportWidth < 600 ? "10px" : "14px", boxSizing: "border-box" }}>
+                <div className="konan-skeleton-shimmer konan-skeleton-line short" />
+                <div className="konan-skeleton-shimmer konan-skeleton-line long" />
+                <div className="konan-skeleton-shimmer konan-skeleton-line medium" />
+                <div className="konan-skeleton-shimmer konan-skeleton-line price" />
+                <div style={{ display: "flex", gap: "7px", marginTop: "13px" }}>
+                  <div className="konan-skeleton-shimmer" style={{ height: "34px", flex: 1, borderRadius: "10px" }} />
+                  <div className="konan-skeleton-shimmer" style={{ height: "34px", flex: 1, borderRadius: "10px" }} />
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      );
+    })}
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "10px", padding: "5px 12px 8px" }}>
+      <div className="konan-loading-spinner" />
+      <span className="konan-loading-pulse" style={{ color: "#30205F", fontSize: "12px", fontWeight: 800 }}>Préparation des produits…</span>
     </div>
   </div>
 )}
@@ -5951,14 +6143,6 @@ boxShadow:
 }
 
 function App() {
-
-  const [appViewportWidth, setAppViewportWidth] = useState(() => window.innerWidth);
-
-  useEffect(() => {
-    const updateAppViewportWidth = () => setAppViewportWidth(window.innerWidth);
-    window.addEventListener("resize", updateAppViewportWidth, { passive: true });
-    return () => window.removeEventListener("resize", updateAppViewportWidth);
-  }, []);
 
   const [chatPosition, setChatPosition] =
     useState({
