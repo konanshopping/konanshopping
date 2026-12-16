@@ -441,7 +441,7 @@ function Home() {
   const navigate = useNavigate();
 
   const location = useLocation();
-  const { authenticated, role, user: sessionUser } = useAuthSession();
+  const { loading: authLoading, authenticated, role, user: sessionUser } = useAuthSession();
   const currentClient = authenticated && role === "user" ? sessionUser : null;
 
 const [favoritesCount,
@@ -876,17 +876,20 @@ useEffect(() => {
 const [showWelcomePopup, setShowWelcomePopup] =
   useState(false);
 
+// La vérification du cookie HttpOnly est asynchrone.
+// On attend donc la réponse du serveur avant de décider d'afficher l'offre.
 useEffect(() => {
 
   console.log("Effect 6");
 
-  // =====================
-  // CLIENT CONNECTÉ ?
-  // =====================
+  // Ne jamais programmer la popup tant que le serveur vérifie la session.
+  if (authLoading) return;
 
-  const user = currentClient;
-
-  if (user) return;
+  // Un client déjà connecté ne doit jamais voir l'offre de bienvenue.
+  if (authenticated && role === "user") {
+    setShowWelcomePopup(false);
+    return;
+  }
 
   // =====================
   // POPUP DÉJÀ AFFICHÉE ?
@@ -917,7 +920,7 @@ useEffect(() => {
   return () =>
     clearTimeout(timer);
 
-}, []);
+}, [authLoading, authenticated, role]);
 
 const [aiProducts,
 setAiProducts] =
@@ -1022,25 +1025,72 @@ if (recognition) {
   recognition.interimResults = true;
 }
 
-const startVoice = () => {
+const showVoiceNotification = async (title, body, tag = "konan-voice") => {
+  try {
+    if (!("Notification" in window) || Notification.permission !== "granted") {
+      return false;
+    }
 
+    const options = {
+      body,
+      tag,
+      renotify: false,
+      requireInteraction: false,
+      silent: true,
+    };
+
+    // Sur les PWA compatibles (notamment iOS installé sur l'écran d'accueil),
+    // privilégie showNotification via le service worker.
+    if ("serviceWorker" in navigator) {
+      const registration = await navigator.serviceWorker.getRegistration();
+      if (registration?.showNotification) {
+        await registration.showNotification(title, options);
+        return true;
+      }
+    }
+
+    // Repli pour les navigateurs qui autorisent directement Notification().
+    const notification = new Notification(title, options);
+    window.setTimeout(() => notification.close(), 4500);
+    return true;
+  } catch (error) {
+    console.warn("Notification vocale indisponible :", error);
+    return false;
+  }
+};
+
+const startVoice = async () => {
   if (!recognition) {
-    toast.warning(
-      "La recherche vocale en direct n'est pas disponible sur ce navigateur. Essayez Chrome récent.",
-      { toastId: "konan-voice-unsupported" }
+    window.alert(
+      "La recherche vocale en direct n'est pas disponible sur ce navigateur. Essayez Chrome ou Edge récent."
     );
     return;
   }
 
-  toast.info(
-    "Préparation du microphone… Autorisez son accès si votre navigateur le demande.",
-    { toastId: "konan-voice-start", autoClose: 2500 }
-  );
+  // Les notifications système nécessitent l'autorisation explicite du navigateur.
+  if (!("Notification" in window)) {
+    window.alert(
+      "Les notifications système ne sont pas prises en charge par ce navigateur. La recherche vocale reste disponible."
+    );
+  } else if (Notification.permission === "default") {
+    try {
+      await Notification.requestPermission();
+    } catch (error) {
+      console.warn("Autorisation des notifications non obtenue :", error);
+    }
+  }
+
+  if ("Notification" in window && Notification.permission === "denied") {
+    window.alert(
+      "Les notifications KONAN SHOPPING sont bloquées. Autorisez les notifications du site dans les paramètres du navigateur pour les recevoir. La recherche vocale va quand même démarrer."
+    );
+  }
 
   recognition.onstart = () => {
-    toast.info(
-      "Je vous écoute… Votre texte s'affichera pendant que vous parlez.",
-      { toastId: "konan-voice-listening", autoClose: 3000 }
+    showVoiceNotification(
+      "KONAN SHOPPING — Recherche vocale",
+      "Je vous écoute. Votre texte s'affichera pendant que vous parlez.",
+      "konan-voice-listening"
     );
   };
 
@@ -1068,9 +1118,10 @@ const startVoice = () => {
     }
 
     if (finalTranscript.trim()) {
-      toast.success(
-        "Texte vocal reconnu. Vous pouvez continuer à parler ou cliquer sur Rechercher.",
-        { toastId: "konan-voice-result", autoClose: 2200 }
+      showVoiceNotification(
+        "KONAN SHOPPING — Texte reconnu",
+        "Votre texte a été reconnu. Vous pouvez continuer à parler ou cliquer sur Rechercher.",
+        "konan-voice-result"
       );
     }
   };
@@ -1085,14 +1136,19 @@ const startVoice = () => {
             ? "Aucun microphone disponible. Vérifiez votre appareil."
             : "La recherche vocale a rencontré un problème. Veuillez réessayer.";
 
-    toast.error(message, { toastId: "konan-voice-error" });
+    showVoiceNotification(
+      "KONAN SHOPPING — Recherche vocale",
+      message,
+      "konan-voice-error"
+    );
   };
 
   recognition.onend = () => {
     // Ne lance jamais la recherche automatiquement à la fin de la dictée.
-    toast.info(
-      "Dictée terminée. Vérifiez le texte puis cliquez sur Rechercher.",
-      { toastId: "konan-voice-ended", autoClose: 2500 }
+    showVoiceNotification(
+      "KONAN SHOPPING — Dictée terminée",
+      "Vérifiez le texte puis cliquez sur Rechercher.",
+      "konan-voice-ended"
     );
   };
 
@@ -1100,14 +1156,13 @@ const startVoice = () => {
     recognition.start();
   } catch (err) {
     console.log("Erreur recherche vocale :", err);
-    toast.warning(
+    showVoiceNotification(
+      "KONAN SHOPPING — Recherche vocale",
       "La recherche vocale est déjà active ou ne peut pas démarrer. Réessayez dans un instant.",
-      { toastId: "konan-voice-catch" }
+      "konan-voice-catch"
     );
   }
-
-};;
-
+};
 
   const [
     selectedCategory,
@@ -5845,7 +5900,7 @@ boxShadow:
       <button
         onClick={() => {
           setShowWelcomePopup(false);
-          navigate("/login");
+          navigate("/register");
         }}
         style={{
           width: "100%",
