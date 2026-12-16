@@ -6,13 +6,12 @@ import {
 import {
   useEffect,
   useState,
+  useRef,
 } from "react";
 
 import axios from "axios";
 
 import { Helmet } from "react-helmet-async";
-
-import { toast } from "react-toastify";
 
 import {
   useNavigate,
@@ -205,6 +204,27 @@ function ProductDetails() {
 
 const navigate = useNavigate();
 
+// Notifications professionnelles locales : aucune modification des API métier.
+const [notification, setNotification] = useState(null);
+const notificationTimer = useRef(null);
+
+const notify = (message, type = "success") => {
+  if (notificationTimer.current) window.clearTimeout(notificationTimer.current);
+  setNotification({
+    id: Date.now(),
+    message: String(message || "Une opération est terminée."),
+    type: ["success", "error", "warning", "info"].includes(type) ? type : "info",
+  });
+  notificationTimer.current = window.setTimeout(() => {
+    setNotification(null);
+    notificationTimer.current = null;
+  }, 3600);
+};
+
+useEffect(() => () => {
+  if (notificationTimer.current) window.clearTimeout(notificationTimer.current);
+}, []);
+
 
    const [mobile, setMobile] = useState(
   () => typeof window !== "undefined" && window.matchMedia
@@ -327,35 +347,6 @@ const saveAndSyncProductCart = (cart) => {
   window.dispatchEvent(new Event("cartUpdated"));
 };
 
-// Ajout centralisé : les boutons de la fiche et des recommandations utilisent
-// exactement la même normalisation et la même synchronisation du panier.
-const addProductToSharedCart = (productToAdd) => {
-  if (!productToAdd || !isValidObjectId(String(productToAdd._id || ""))) {
-    toast.error("Ce produit ne peut pas être ajouté au panier.");
-    return false;
-  }
-
-  const storedCart = safeParse(
-    localStorage.getItem(getCartStorageKey()),
-    []
-  );
-  const cart = normalizeProductCart(storedCart);
-  const productId = String(productToAdd._id);
-  const existing = cart.find((item) => item._id === productId);
-
-  if (existing) {
-    existing.quantity = Math.min(
-      99,
-      Math.max(1, Math.floor(Number(existing.quantity) || 1)) + 1
-    );
-  } else {
-    cart.push({ ...productToAdd, _id: productId, quantity: 1 });
-  }
-
-  saveAndSyncProductCart(cart);
-  return true;
-};
-
 const { id } = useParams();
 
 const [product, setProduct] =
@@ -394,7 +385,7 @@ const oneStar = reviews.filter(
 
 const [reviewName,
 setReviewName] =
-  useState("");
+  useState(() => String(readStoredProductUser()?.name || "").trim());
 
 const [reviewComment,
 setReviewComment] =
@@ -403,6 +394,10 @@ setReviewComment] =
   const [replyText,
 setReplyText] =
 useState("");
+
+const [replyName, setReplyName] = useState(() =>
+  String(readStoredProductUser()?.name || "").trim()
+);
 
 const [reviewRating,
 setReviewRating] =
@@ -418,6 +413,54 @@ useState(null);
 
 const [openReply, setOpenReply] =
   useState(null);
+
+// Verrou local anti-double-clic : la protection définitive des réactions
+// reste assurée par le backend et son identité visiteur/client.
+const reactionLocks = useRef(new Set());
+const [reactionLoading, setReactionLoading] = useState({});
+
+const toggleReviewReaction = async (reviewId, reaction) => {
+  const safeReviewId = String(reviewId || "");
+  const safeProductId = normalizeProductId(product?._id);
+  if (!safeProductId || !safeReviewId || !["like", "dislike"].includes(reaction)) return;
+  if (reactionLocks.current.has(safeReviewId)) return;
+
+  reactionLocks.current.add(safeReviewId);
+  setReactionLoading((current) => ({ ...current, [safeReviewId]: true }));
+
+  try {
+    const response = await api.put(
+      `/api/product/${encodeURIComponent(safeProductId)}/review/${encodeURIComponent(safeReviewId)}/${reaction}`
+    );
+
+    setProduct((current) => current ? ({
+      ...current,
+      reviews: (current.reviews || []).map((item) =>
+        String(item._id) === safeReviewId
+          ? {
+              ...item,
+              likes: Array(Math.max(0, Number(response?.data?.likes) || 0)).fill("liked"),
+              dislikes: Array(Math.max(0, Number(response?.data?.dislikes) || 0)).fill("disliked"),
+            }
+          : item
+      ),
+    }) : current);
+  } catch (err) {
+    if (import.meta.env?.DEV) {
+      console.warn(
+        "ProductDetails: action sur avis échouée.",
+        err?.userMessage || err?.message || "Erreur réseau"
+      );
+    }
+  } finally {
+    reactionLocks.current.delete(safeReviewId);
+    setReactionLoading((current) => {
+      const next = { ...current };
+      delete next[safeReviewId];
+      return next;
+    });
+  }
+};
 
   const [clickSound] = useState(
   () => new Audio("/sounds/click.mp3")
@@ -607,15 +650,83 @@ if (!product)
 
     const productUrl = `https://konanshopping.com/product/${product._id}`;
 
+// Identité locale utilisée uniquement pour afficher les actions de réponse.
+// Les autorisations réelles doivent toujours rester vérifiées par le backend.
+const user = readStoredProductUser();
+
+const productImage =
+  product?.image ||
+  (Array.isArray(product?.images) ? product.images[0] : "") ||
+  "/logo.jpg";
+
+const pageAverageRating =
+  product.reviews?.length > 0
+    ? (
+        product.reviews.reduce(
+          (t, r) => t + r.rating,
+          0
+        ) / product.reviews.length
+      ).toFixed(1)
+    : "5";
+const fullProductDescription = getProductDescription(product);
+const descriptionLimit = mobile ? 175 : 300;
+const displayedProductDescription =
+  showFullDescription || fullProductDescription.length <= descriptionLimit
+    ? fullProductDescription
+    : `${fullProductDescription.slice(0, descriptionLimit).trim()}…`;
+
+const displayReferencePrice = getDisplayReferencePrice(product.price);
+
 
 // =========================
 // ADD TO CART
 // =========================
 
 const addToCart = () => {
-  if (addProductToSharedCart(product)) {
-    toast.success("Produit ajouté 🛒");
+
+  const storedCart = safeParse(
+    localStorage.getItem(getCartStorageKey()),
+    []
+  );
+
+  const cart = normalizeProductCart(storedCart);
+
+  const existing =
+    cart.find(
+      (item) =>
+        item._id === product._id
+    );
+
+  if (existing) {
+
+    // Force une addition numérique même si une ancienne version du panier
+    // a enregistré quantity sous forme de chaîne de caractères.
+    const currentQuantity = Number(existing.quantity);
+    existing.quantity = Math.min(
+      99,
+      (Number.isFinite(currentQuantity) && currentQuantity > 0
+        ? currentQuantity
+        : 0) + 1
+    );
+
   }
+
+  else {
+
+    cart.push({
+
+      ...product,
+
+      quantity: 1,
+
+    });
+
+  }
+
+  saveAndSyncProductCart(cart);
+
+  notify("Produit ajouté au panier avec succès.", "success");
+
 };
 
 // =========================
@@ -697,16 +808,14 @@ async () => {
     numericRating < 1 ||
     numericRating > 5
   ) {
-    toast.warning(
-      "Veuillez remplir correctement tous les champs ⚠️"
-    );
+    notify("Veuillez remplir correctement tous les champs.", "warning");
     return;
   }
 
   const imageValidation = validateImageFiles(reviewImages);
 
   if (!imageValidation.ok) {
-    toast.warning(imageValidation.message);
+    notify(imageValidation.message, "warning");
     return;
   }
 
@@ -740,25 +849,26 @@ async () => {
       }
     );
 
-    await api.post(
+    const reviewResponse = await api.post(
       `/api/product/${encodeURIComponent(safeProductId)}/review`,
       formData
     );
 
-    toast.success(
-      "Avis ajouté avec succès ⭐"
-    );
+    // Mise à jour locale immédiate : aucune navigation ni rechargement de page.
+    if (reviewResponse?.data && typeof reviewResponse.data === "object") {
+      setProduct(reviewResponse.data);
+    }
+
+    notify("Votre avis a été publié avec succès.", "success");
 
     // RESET FORM
 
-    setReviewName("");
+    setReviewName(user ? String(user.name || "") : "");
     setReviewComment("");
     setReviewRating(5);
     setReviewImages([]);
 
-    // RELOAD PRODUCT
-
-    getProduct();
+    // Le produit est déjà actualisé avec la réponse du serveur ci-dessus.
 
   }
 
@@ -770,11 +880,9 @@ async () => {
       );
     }
 
-    toast.error(
-      safeServerMessage(
-        err,
-        err?.userMessage || "Erreur avis ❌"
-      )
+    notify(
+      safeServerMessage(err, err?.userMessage || "Erreur lors de la publication de l’avis."),
+      "error"
     );
   }
 
@@ -1289,11 +1397,36 @@ return (
 
 <>
 
+<style>{`
+  @keyframes ksNotificationIn { from { opacity: 0; transform: translate3d(0,-12px,0) scale(.98); } to { opacity: 1; transform: translate3d(0,0,0) scale(1); } }
+  @keyframes ksNotificationProgress { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+  .ks-professional-notification { position: fixed; z-index: 10050; top: max(16px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right)); width: min(420px, calc(100vw - 32px)); display: flex; align-items: flex-start; gap: 12px; padding: 15px 16px 17px; border: 1px solid rgba(148,163,184,.22); border-radius: 16px; background: rgba(255,255,255,.97); box-shadow: 0 18px 55px rgba(15,23,42,.18), 0 3px 10px rgba(15,23,42,.06); color: #172033; backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); animation: ksNotificationIn .24s cubic-bezier(.2,.8,.2,1) both; overflow: hidden; }
+  .ks-professional-notification__icon { width: 34px; height: 34px; flex: 0 0 34px; display: grid; place-items: center; border-radius: 11px; font-size: 17px; font-weight: 900; }
+  .ks-professional-notification__close { border: 0; background: transparent; color: #64748b; padding: 2px 4px; margin: -2px -4px 0 auto; cursor: pointer; font-size: 19px; line-height: 1; }
+  .ks-professional-notification__progress { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; transform-origin: left; animation: ksNotificationProgress 3.6s linear forwards; }
+  @media (max-width: 600px) { .ks-professional-notification { top: max(10px, env(safe-area-inset-top)); right: 10px; width: calc(100vw - 20px); padding: 13px 14px 15px; border-radius: 14px; } }
+  @media (prefers-reduced-motion: reduce) { .ks-professional-notification, .ks-professional-notification__progress { animation: none; } }
+`}</style>
+
+{notification && (
+  <div key={notification.id} className="ks-professional-notification" role={notification.type === "error" ? "alert" : "status"} aria-live={notification.type === "error" ? "assertive" : "polite"}>
+    <div className="ks-professional-notification__icon" style={{ background: notification.type === "success" ? "#ecfdf5" : notification.type === "error" ? "#fef2f2" : notification.type === "warning" ? "#fffbeb" : "#eff6ff", color: notification.type === "success" ? "#059669" : notification.type === "error" ? "#dc2626" : notification.type === "warning" ? "#d97706" : "#2563eb" }}>
+      {notification.type === "success" ? "✓" : notification.type === "error" ? "!" : notification.type === "warning" ? "⚠" : "i"}
+    </div>
+    <div style={{ minWidth: 0, flex: 1 }}>
+      <div style={{ fontSize: "13px", fontWeight: 850, marginBottom: "3px", color: "#111827" }}>{notification.type === "success" ? "Opération réussie" : notification.type === "error" ? "Une erreur est survenue" : notification.type === "warning" ? "Vérification nécessaire" : "Information"}</div>
+      <div style={{ fontSize: "13px", lineHeight: 1.5, color: "#475569", overflowWrap: "anywhere" }}>{notification.message}</div>
+    </div>
+    <button type="button" className="ks-professional-notification__close" aria-label="Fermer la notification" onClick={() => { if (notificationTimer.current) window.clearTimeout(notificationTimer.current); notificationTimer.current = null; setNotification(null); }}>×</button>
+    <div className="ks-professional-notification__progress" style={{ background: notification.type === "success" ? "#10b981" : notification.type === "error" ? "#ef4444" : notification.type === "warning" ? "#f59e0b" : "#3b82f6" }} />
+  </div>
+)}
+
 <SeoProduct
   product={product}
   productUrl={productUrl}
   productImage={productImage}
-  averageRating={averageRating}
+  averageRating={pageAverageRating}
 />
 
 <SeoMeta
@@ -1989,9 +2122,50 @@ Basé sur {product.reviews?.length || 0} avis
 <button
 
 onClick={() => {
-  if (addProductToSharedCart(product)) {
-    navigate("/checkout");
-  }
+
+ const storedCart = safeParse(
+  localStorage.getItem(getCartStorageKey()),
+  []
+);
+
+ const cart = Array.isArray(storedCart)
+  ? storedCart
+  : [];
+
+// CHECK EXIST
+
+const existing =
+cart.find(
+(item)=>
+item._id === product._id
+);
+
+if(existing){
+
+existing.quantity += 1;
+
+}
+
+else{
+
+cart.push({
+
+...product,
+
+quantity: 1,
+
+});
+
+}
+
+// SAVE CART + SYNCHRONIZE WITH THE OTHER PAGES
+
+saveAndSyncProductCart(cart);
+
+// REDIRECT
+
+navigate("/checkout");
+
 }}
 
 onMouseEnter={(e) => {
@@ -2151,7 +2325,7 @@ style={{
                   fontSize: "11px",
                   color: "#f59e0b",
                   opacity:
-                    i < Math.round(Number(averageRating) || 0) ? 1 : 0.25,
+                    i < Math.round(Number(pageAverageRating) || 0) ? 1 : 0.25,
                 }}
               />
             ))}
@@ -2299,15 +2473,19 @@ Votre avis compte pour la communauté Konan Shopping Cameroun.
   maxLength={MAX_REVIEW_NAME_LENGTH}
   autoComplete="name"
 
-  value={reviewName}
+  value={user ? String(user.name || reviewName || "") : reviewName}
 
   onChange={(e)=>
-    setReviewName(
-      e.target.value
-    )
+    !user && setReviewName(e.target.value)
   }
 
-  style={inputStyle}
+  readOnly={!!user}
+  disabled={!!user}
+  title={user ? "Votre nom provient de votre compte Konan Shopping" : "Saisissez votre nom"}
+  style={{
+    ...inputStyle,
+    ...(user ? { background: "#f1f5f9", color: "#64748b", cursor: "not-allowed", opacity: 1 } : {}),
+  }}
 />
 
 <textarea
@@ -2394,7 +2572,7 @@ Ajouter des photos
     if (!result.ok) {
       e.target.value = "";
       setReviewImages([]);
-      toast.warning(result.message);
+      notify(result.message, "warning");
       return;
     }
 
@@ -2627,7 +2805,18 @@ new Date(a.createdAt)
     flexShrink: 0,
   }}
 >
-  <FaUserCircle size={mobile ? 18 : 22}/>
+  {review.avatar ? (
+    <img
+      src={review.avatar}
+      alt={`Photo de profil de ${review.name || "client"}`}
+      loading="lazy"
+      referrerPolicy="no-referrer"
+      style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "50%" }}
+      onError={(event) => { event.currentTarget.style.display = "none"; }}
+    />
+  ) : (
+    <FaUserCircle size={mobile ? 18 : 22}/>
+  )}
 </div>
 
 <div
@@ -2655,6 +2844,26 @@ new Date(a.createdAt)
 >
   {review.name}
 </strong>
+
+{review.accountVerified && (
+  <div
+    title="Compte Konan Shopping connecté"
+    style={{
+      background: "linear-gradient(135deg,#dbeafe,#bfdbfe)",
+      color: "#1d4ed8",
+      padding: "3px 8px",
+      borderRadius: "999px",
+      fontSize: "9px",
+      fontWeight: "800",
+      display: "flex",
+      alignItems: "center",
+      gap: "4px",
+    }}
+  >
+    <FaCheckCircle />
+    Compte
+  </div>
+)}
 
 {review.verifiedPurchase && (
 
@@ -2864,28 +3073,8 @@ review.images.length > 0 && (
 
 <button
 type="button"
-onClick={async()=>{
-
-try{
-
-await api.put(
-  `/api/product/${encodeURIComponent(product._id)}/review/${encodeURIComponent(review._id)}/like`
-);
-
-getProduct();
-
-}
-
-catch(err){
-  if (import.meta.env?.DEV) {
-    console.warn(
-      "ProductDetails: action sur avis échouée.",
-      err?.userMessage || err?.message || "Erreur réseau"
-    );
-  }
-}
-
-}}
+onClick={() => toggleReviewReaction(review._id, "like")}
+disabled={Boolean(reactionLoading[String(review._id)])}
 
 style={{
 border:"none",
@@ -2913,28 +3102,8 @@ boxShadow:"0 2px 8px color-mix(in srgb, var(--season-primary, #2563eb) 10%, tran
 
 <button
 type="button"
-onClick={async()=>{
-
-try{
-
-await api.put(
-  `/api/product/${encodeURIComponent(product._id)}/review/${encodeURIComponent(review._id)}/dislike`
-);
-
-getProduct();
-
-}
-
-catch(err){
-  if (import.meta.env?.DEV) {
-    console.warn(
-      "ProductDetails: action sur avis échouée.",
-      err?.userMessage || err?.message || "Erreur réseau"
-    );
-  }
-}
-
-}}
+onClick={() => toggleReviewReaction(review._id, "dislike")}
+disabled={Boolean(reactionLoading[String(review._id)])}
 
 style={{
 border:"none",
@@ -2958,9 +3127,8 @@ boxShadow:"0 2px 8px rgba(239,68,68,.10)",
 
 </button>
 
-{/* REPLY — réservé aux clients connectés, vérification aussi faite par le backend */}
+{/* Réponse ouverte aux membres connectés et aux visiteurs */}
 
-{user?._id && (
 <button
 type="button"
 onClick={()=>
@@ -2991,7 +3159,6 @@ fontSize: mobile ? "11px" : "12px",
 {review.replies?.length||0}
 
 </button>
-)}
 
 </div>
 
@@ -2999,7 +3166,7 @@ fontSize: mobile ? "11px" : "12px",
 
 {/* REPLY */}
 
-{openReply === review._id && user?._id && (
+{openReply === review._id && (
 
 <div
 style={{
@@ -3007,6 +3174,22 @@ marginTop:"12px",
 width:"100%",
 }}
 >
+
+{!user?._id && (
+  <input
+    type="text"
+    value={replyName}
+    onChange={(event) => setReplyName(event.target.value)}
+    maxLength={MAX_REVIEW_NAME_LENGTH}
+    placeholder="Votre nom"
+    autoComplete="name"
+    style={{
+      width: "100%", boxSizing: "border-box", marginBottom: "8px",
+      padding: "11px 12px", borderRadius: "10px", border: "1px solid #e5e7eb",
+      background: "#fff", color: "#111827", fontSize: "13px", outline: "none",
+    }}
+  />
+)}
 
 <textarea
 placeholder="Répondre..."
@@ -3047,28 +3230,41 @@ const safeReply = sanitizeText(
 
 if(!safeReply){
 
-return toast.warning(
-"Écrivez une réponse ⚠️"
-);
+return notify("Écrivez une réponse.", "warning");
 
 }
 
 try{
 
-  await api.post(
+  const safeReplyName = sanitizeText(replyName, MAX_REVIEW_NAME_LENGTH);
+  if (!user?._id && !safeReplyName) {
+    return notify("Saisissez votre nom pour répondre.", "warning");
+  }
+
+  const replyResponse = await api.post(
     `/api/product/${encodeURIComponent(product._id)}/review/${encodeURIComponent(review._id)}/reply`,
     {
+      name: safeReplyName,
       comment: safeReply,
     }
   );
 
+  const createdReply = replyResponse?.data?.reply;
+  if (createdReply) {
+    setProduct((current) => current ? ({
+      ...current,
+      reviews: (current.reviews || []).map((item) =>
+        String(item._id) === String(review._id)
+          ? { ...item, replies: [...(item.replies || []), createdReply] }
+          : item
+      ),
+    }) : current);
+  }
+
 setReplyText("");
+if (!user?._id) setReplyName("");
 
-getProduct();
-
-toast.success(
-"Réponse envoyée ✅"
-);
+notify("Votre réponse a été envoyée.", "success");
 
 }
 
@@ -3081,11 +3277,9 @@ if (import.meta.env?.DEV) {
   );
 }
 
-toast.error(
-  safeServerMessage(
-    err,
-    err?.userMessage || "Erreur lors de l'envoi"
-  )
+notify(
+  safeServerMessage(err, err?.userMessage || "Erreur lors de l'envoi."),
+  "error"
 );
 
 }
@@ -3150,13 +3344,28 @@ wordBreak:"break-word",
 }}
 >
 
-<FaUserCircle
-style={{
-color:"var(--season-secondary, #3b82f6)",
-}}
-/>
+{reply.avatar ? (
+  <img
+    src={reply.avatar}
+    alt={`Photo de profil de ${reply.name || "client"}`}
+    loading="lazy"
+    referrerPolicy="no-referrer"
+    style={{ width: 26, height: 26, borderRadius: "50%", objectFit: "cover", flexShrink: 0 }}
+    onError={(event) => { event.currentTarget.style.display = "none"; }}
+  />
+) : (
+  <FaUserCircle style={{ color: "var(--season-secondary, #3b82f6)" }} />
+)}
 
 {reply.name}
+{reply.accountVerified && (
+  <span
+    title="Compte Konan Shopping connecté"
+    style={{ color: "#2563eb", display: "inline-flex", alignItems: "center" }}
+  >
+    <FaCheckCircle />
+  </span>
+)}
 
 </strong>
 
@@ -3702,9 +3911,44 @@ wordBreak: "break-word",
 <button
 
 onClick={() => {
-  if (addProductToSharedCart(item)) {
-    toast.success("Produit ajouté au panier 🛒");
-  }
+
+const storedCart = safeParse(
+  localStorage.getItem(getCartStorageKey()),
+  []
+);
+
+const cart = Array.isArray(storedCart)
+  ? storedCart
+  : [];
+
+const existing =
+cart.find(
+(p) =>
+p._id === item._id
+);
+
+if (existing) {
+
+existing.quantity += 1;
+
+}
+
+else {
+
+cart.push({
+
+...item,
+
+quantity: 1,
+
+});
+
+}
+
+saveAndSyncProductCart(cart);
+
+notify("Produit ajouté au panier avec succès.", "success");
+
 }}
 
 style={{

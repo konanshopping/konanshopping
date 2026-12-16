@@ -53,6 +53,21 @@ const ProductSchema =
             maxlength: 150,
           },
 
+          // Photo de profil du membre connecté.
+          avatar: {
+            type: String,
+            default: "",
+            trim: true,
+            maxlength: 2000,
+          },
+
+          // Indique que l'auteur est identifié comme membre.
+          // Ce champ ne remplace pas la vérification d'achat.
+          accountVerified: {
+            type: Boolean,
+            default: false,
+          },
+
           rating: {
             type: Number,
             min: 1,
@@ -114,6 +129,20 @@ const ProductSchema =
                 type: String,
                 trim: true,
                 maxlength: 150,
+              },
+
+              // Photo de profil de l'auteur de la réponse.
+              avatar: {
+                type: String,
+                default: "",
+                trim: true,
+                maxlength: 2000,
+              },
+
+              // Identifie un membre connecté, sans certifier un achat.
+              accountVerified: {
+                type: Boolean,
+                default: false,
               },
 
               comment: {

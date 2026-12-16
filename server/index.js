@@ -1216,10 +1216,11 @@ if (pathName === "/users" || pathName === "/api/users") {
     return requireUserOrAdmin(req, res, next);
   }
 
-  // Publication d'avis et réactions : les visiteurs sont autorisés,
+  // Publication d'avis, réponses et réactions : les visiteurs sont autorisés,
   // mais leur identité est établie côté serveur (cookie signé), jamais via body.clientId.
   if (
     (method === "POST" && /^\/product\/[^/]+\/review$/.test(pathName)) ||
+    (method === "POST" && /^\/product\/[^/]+\/review\/[^/]+\/reply$/.test(pathName)) ||
     (method === "PUT" && /^\/product\/[^/]+\/review\/[^/]+\/(?:like|dislike)$/.test(pathName))
   ) {
     return next();
@@ -4886,10 +4887,33 @@ app.post(
 
       const rating = Number(req.body.rating);
       const comment = String(req.body.comment || "").trim().slice(0, 2000);
-      const reviewerName = String(req.body.name || "Client").trim().slice(0, 100);
       if (!Number.isInteger(rating) || rating < 1 || rating > 5 || !comment) {
         return res.status(400).json({ message: "Note ou commentaire invalide." });
       }
+
+      // L'identité d'un membre connecté vient exclusivement du compte
+      // vérifié par le cookie HttpOnly, jamais des données envoyées par le navigateur.
+      let authenticatedUser = null;
+      if (
+        clientId &&
+        !String(clientId).startsWith("guest_") &&
+        mongoose.Types.ObjectId.isValid(clientId)
+      ) {
+        authenticatedUser = await User.findById(clientId)
+          .select("name avatar")
+          .lean();
+
+        if (!authenticatedUser) {
+          return res.status(401).json({ message: "Compte utilisateur introuvable. Reconnectez-vous." });
+        }
+      }
+
+      const reviewerName = authenticatedUser
+        ? String(authenticatedUser.name || "Client").trim().slice(0, 150)
+        : String(req.body.name || "Client").trim().slice(0, 150);
+      const reviewerAvatar = authenticatedUser
+        ? String(authenticatedUser.avatar || "").trim().slice(0, 1500000)
+        : "";
 
 
       // ==================================================
@@ -4934,6 +4958,8 @@ app.post(
           clientId,
 
         name: reviewerName,
+        avatar: reviewerAvatar,
+        accountVerified: !!authenticatedUser,
         rating,
         comment,
 
@@ -8643,23 +8669,35 @@ async function handleReviewReaction(req, res, reaction) {
     if (!product) return res.status(404).json({ message: "Produit introuvable." });
     const review = product.reviews.id(reviewId);
     if (!review) return res.status(404).json({ message: "Avis introuvable." });
-    if (!Array.isArray(review.likes)) review.likes = [];
-    if (!Array.isArray(review.dislikes)) review.dislikes = [];
-    const actorId = actor.id;
+    // Nettoyage des anciennes répétitions avant tout calcul de compteur.
+    // Les identifiants sont normalisés en chaînes pour éviter les doublons
+    // entre ObjectId et string représentant le même compte/visiteur.
+    review.likes = [...new Set(
+      (Array.isArray(review.likes) ? review.likes : []).map((id) => String(id))
+    )];
+    review.dislikes = [...new Set(
+      (Array.isArray(review.dislikes) ? review.dislikes : []).map((id) => String(id))
+    )];
+
+    const actorId = String(actor.id);
     const own = reaction === "like" ? review.likes : review.dislikes;
-    const opposite = reaction === "like" ? review.dislikes : review.likes;
-    const already = own.some((id) => String(id) === actorId);
+    const already = own.includes(actorId);
+
+    // Une identité ne peut avoir qu'une seule réaction active par avis.
+    // Cliquer à nouveau sur la même réaction la retire.
+    // Cliquer sur l'autre réaction transfère la réaction sans cumuler.
     if (already) {
-      if (reaction === "like") review.likes = review.likes.filter((id) => String(id) !== actorId);
-      else review.dislikes = review.dislikes.filter((id) => String(id) !== actorId);
-    } else {
       if (reaction === "like") {
-        review.dislikes = review.dislikes.filter((id) => String(id) !== actorId);
-        if (!review.likes.some((id) => String(id) === actorId)) review.likes.push(actorId);
+        review.likes = review.likes.filter((id) => id !== actorId);
       } else {
-        review.likes = review.likes.filter((id) => String(id) !== actorId);
-        if (!review.dislikes.some((id) => String(id) === actorId)) review.dislikes.push(actorId);
+        review.dislikes = review.dislikes.filter((id) => id !== actorId);
       }
+    } else if (reaction === "like") {
+      review.dislikes = review.dislikes.filter((id) => id !== actorId);
+      review.likes.push(actorId);
+    } else {
+      review.likes = review.likes.filter((id) => id !== actorId);
+      review.dislikes.push(actorId);
     }
     await product.save();
     return res.json({ likes: review.likes.length, dislikes: review.dislikes.length, reaction: already ? null : reaction });
@@ -8674,56 +8712,78 @@ app.put("/product/:productId/review/:reviewId/dislike", reviewReactionLimiter, (
 
 app.post(
   "/product/:productId/review/:reviewId/reply",
+  reviewReactionLimiter,
   async (req, res) => {
     try {
+      const { productId, reviewId } = req.params;
+      if (
+        !mongoose.Types.ObjectId.isValid(productId) ||
+        !mongoose.Types.ObjectId.isValid(reviewId)
+      ) {
+        return res.status(400).json({ message: "Identifiant invalide." });
+      }
 
-      const product =
-        await Product.findById(
-          req.params.productId
-        );
+      const actor = getReviewActorId(req, res);
+      if (actor.error) {
+        return res.status(503).json({ message: actor.error });
+      }
 
+      const product = await Product.findById(productId);
       if (!product) {
-        return res.status(404).json({
-          message: "Produit introuvable",
-        });
+        return res.status(404).json({ message: "Produit introuvable." });
       }
 
-      const review =
-        product.reviews.id(
-          req.params.reviewId
-        );
-
+      const review = product.reviews.id(reviewId);
       if (!review) {
-        return res.status(404).json({
-          message: "Avis introuvable",
-        });
+        return res.status(404).json({ message: "Avis introuvable." });
       }
 
-      const replyClientId = String(req.user?.sub || req.admin?.sub || "");
       const replyComment = String(req.body.comment || "").trim().slice(0, 1000);
-      if (!replyClientId || !replyComment) {
-        return res.status(400).json({ message: "Réponse invalide." });
+      if (!replyComment) {
+        return res.status(400).json({ message: "Écrivez une réponse." });
       }
+
+      const isAuthenticated =
+        !String(actor.id).startsWith("guest_") &&
+        mongoose.Types.ObjectId.isValid(actor.id);
+
+      let authenticatedUser = null;
+      if (isAuthenticated) {
+        authenticatedUser = await User.findById(actor.id)
+          .select("name avatar")
+          .lean();
+        if (!authenticatedUser) {
+          return res.status(401).json({ message: "Compte utilisateur introuvable. Reconnectez-vous." });
+        }
+      }
+
+      const replyName = authenticatedUser
+        ? String(authenticatedUser.name || "Client").trim().slice(0, 150)
+        : String(req.body.name || "").trim().slice(0, 150);
+
+      if (!replyName) {
+        return res.status(400).json({ message: "Saisissez votre nom pour répondre." });
+      }
+
       review.replies.push({
-        clientId: replyClientId,
-        name: String(req.body.name || "Client").trim().slice(0, 100),
+        clientId: actor.id,
+        name: replyName,
+        avatar: authenticatedUser ? String(authenticatedUser.avatar || "").trim().slice(0, 1500000) : "",
+        accountVerified: !!authenticatedUser,
         comment: replyComment,
+        createdAt: new Date(),
       });
 
       await product.save();
 
-      res.json({
-        message: "Réponse ajoutée",
+      const createdReply = review.replies[review.replies.length - 1];
+      return res.status(201).json({
+        message: "Réponse ajoutée.",
+        reply: createdReply,
       });
-
     } catch (err) {
-
-      console.log(err);
-
-      res.status(500).json({
-        message: "Erreur serveur",
-      });
-
+      console.error("REVIEW REPLY ERROR:", err);
+      return res.status(500).json({ message: "Erreur serveur." });
     }
   }
 );
