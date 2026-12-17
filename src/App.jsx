@@ -640,6 +640,9 @@ useEffect(() => {
 const [likedProducts, setLikedProducts] =
   useState([]);
 
+// Animation décorative déclenchée uniquement lorsqu'un produit est ajouté aux favoris.
+const [heartBurstProducts, setHeartBurstProducts] = useState([]);
+
 useEffect(() => {
   const updateLikedProducts = () => {
     const favorites = readSafeArray(favoritesKey);
@@ -4390,6 +4393,7 @@ Essayez une autre image ou utilisez une photo plus claire pour améliorer la rec
     touchAction: "pan-x pan-y",
     scrollSnapType: "x proximity",
     scrollbarWidth: "none",
+    paddingTop: "48px",
     paddingBottom: "8px",
   }}
 >
@@ -4464,7 +4468,7 @@ background:"var(--season-surface, #FFFFFF)",
 
 borderRadius:"16px",
 
-overflow:"hidden",
+overflow:"visible",
 
 border:"1px solid var(--season-border, #F3F4F6)",
 
@@ -4596,6 +4600,20 @@ transition:"transform .35s ease",
         : current.includes(productId) ? current : [...current, productId];
     });
 
+    if (!alreadyExists) {
+      const animatedProductId = String(product._id);
+      setHeartBurstProducts((previous) =>
+        previous.includes(animatedProductId)
+          ? previous
+          : [...previous, animatedProductId]
+      );
+      window.setTimeout(() => {
+        setHeartBurstProducts((previous) =>
+          previous.filter((id) => id !== animatedProductId)
+        );
+      }, 1450);
+    }
+
     // ======================
     // RETIRER FAVORI
     // ======================
@@ -4718,22 +4736,16 @@ window.dispatchEvent(
     minWidth: "44px",
     minHeight: "44px",
     borderRadius: "50%",
-    border: likedProducts.includes(String(product._id))
-      ? "1px solid rgba(37,99,235,0.24)"
-      : "1px solid rgba(148,163,184,0.22)",
-    background: likedProducts.includes(String(product._id))
-      ? "#eff6ff"
-      : "rgba(255,255,255,0.97)",
-    color: likedProducts.includes(String(product._id)) ? "#2563eb" : "#64748b",
-    fontSize: "19px",
+    border: "1px solid rgba(148,163,184,0.22)",
+    background: "rgba(255,255,255,0.97)",
+    color: likedProducts.includes(String(product._id)) ? "#075de8" : "#64748b",
+    fontSize: "20px",
     cursor: "pointer",
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
     transition: "background 160ms ease, border-color 160ms ease, transform 160ms ease, box-shadow 160ms ease",
-    boxShadow: likedProducts.includes(String(product._id))
-      ? "0 5px 16px rgba(37,99,235,0.20)"
-      : "0 4px 13px rgba(15,23,42,0.13)",
+    boxShadow: "0 4px 13px rgba(15,23,42,0.13)",
     zIndex: 10,
     touchAction: "manipulation",
     WebkitTapHighlightColor: "transparent",
@@ -4741,29 +4753,67 @@ window.dispatchEvent(
   }}
   onMouseEnter={(e) => {
     e.currentTarget.style.transform = "scale(1.08)";
-    e.currentTarget.style.boxShadow = "0 8px 20px rgba(37,99,235,0.20)";
+    e.currentTarget.style.boxShadow = "0 6px 16px rgba(15,23,42,0.16)";
   }}
   onMouseLeave={(e) => {
     e.currentTarget.style.transform = likedProducts.includes(String(product._id))
       ? "scale(1.04)"
       : "scale(1)";
-    e.currentTarget.style.boxShadow = likedProducts.includes(String(product._id))
-      ? "0 5px 16px rgba(37,99,235,0.20)"
-      : "0 4px 13px rgba(15,23,42,0.13)";
+    e.currentTarget.style.boxShadow = "0 4px 13px rgba(15,23,42,0.13)";
   }}
 
 >
 
   <FaHeart
     style={{
-      color: likedProducts.includes(String(product._id)) ? "#2563eb" : "#94a3b8",
-      transition: "color 160ms ease, transform 160ms ease, filter 160ms ease",
-      transform: likedProducts.includes(String(product._id)) ? "scale(1.08)" : "scale(1)",
+      color: likedProducts.includes(String(product._id)) ? "#075de8" : "#94a3b8",
+      transition: "color 180ms ease, transform 220ms cubic-bezier(.2,.9,.3,1.4), filter 180ms ease",
+      transform: likedProducts.includes(String(product._id)) ? "scale(1.18)" : "scale(1)",
       filter: likedProducts.includes(String(product._id))
-        ? "drop-shadow(0 2px 5px rgba(37,99,235,0.24))"
+        ? "drop-shadow(0 2px 5px rgba(7,93,232,0.42))"
         : "none",
+      position: "relative",
+      zIndex: 2,
     }}
   />
+
+  {heartBurstProducts.includes(String(product._id)) && (
+    <>
+      <style>{`
+        @keyframes konanBlueHeartFloat {
+          0% { opacity: 0; transform: translate(-50%, 5px) scale(.45) rotate(-12deg); }
+          15% { opacity: 1; }
+          100% { opacity: 0; transform: translate(calc(-50% + var(--heart-drift)), -43px) scale(1.05) rotate(var(--heart-rotation)); }
+        }
+      `}</style>
+      {[
+        { left: "18%", delay: "0ms", drift: "-9px", rotation: "-18deg", size: 10 },
+        { left: "38%", delay: "75ms", drift: "5px", rotation: "14deg", size: 12 },
+        { left: "60%", delay: "25ms", drift: "-4px", rotation: "-10deg", size: 9 },
+        { left: "80%", delay: "110ms", drift: "10px", rotation: "20deg", size: 11 },
+        { left: "50%", delay: "145ms", drift: "2px", rotation: "-6deg", size: 8 },
+      ].map((heart, index) => (
+        <FaHeart
+          key={`${product._id}-burst-${index}`}
+          aria-hidden="true"
+          style={{
+            position: "absolute",
+            left: heart.left,
+            top: "50%",
+            fontSize: `${heart.size}px`,
+            color: "#1683ff",
+            opacity: 0,
+            pointerEvents: "none",
+            zIndex: 3,
+            filter: "drop-shadow(0 1px 3px rgba(0,91,220,.35))",
+            animation: `konanBlueHeartFloat 1200ms ${heart.delay} cubic-bezier(.18,.72,.3,1) forwards`,
+            "--heart-drift": heart.drift,
+            "--heart-rotation": heart.rotation,
+          }}
+        />
+      ))}
+    </>
+  )}
 
 </button>
 
