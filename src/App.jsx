@@ -964,7 +964,7 @@ const popupCustomerReviews = useMemo(() => {
     }))
   );
 
-  return allReviews.filter((review) => {
+  const eligibleReviews = allReviews.filter((review) => {
     const rating = Number(review?.rating);
     return review?.accountVerified === true &&
       typeof review?.name === "string" && review.name.trim() !== "" &&
@@ -972,6 +972,23 @@ const popupCustomerReviews = useMemo(() => {
       typeof review?.comment === "string" && review.comment.trim() !== "" &&
       Number.isFinite(rating) && rating >= 1 && rating <= 5;
   });
+
+  // Un seul avis par nom de client : impossible de tirer deux avis
+  // attribués au même nom, même s'ils concernent des produits différents.
+  const uniqueCustomers = new Map();
+  eligibleReviews.forEach((review) => {
+    const customerKey = review.name
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .trim()
+      .replace(/\s+/g, " ")
+      .toLocaleLowerCase("fr");
+    if (customerKey && !uniqueCustomers.has(customerKey)) {
+      uniqueCustomers.set(customerKey, review);
+    }
+  });
+
+  return Array.from(uniqueCustomers.values());
 }, [products]);
 
 // Attend que les produits et leurs avis soient disponibles, puis ouvre la popup
@@ -6401,8 +6418,24 @@ boxShadow:
         from { opacity: 0; transform: translateY(18px) scale(.97); }
         to { opacity: 1; transform: translateY(0) scale(1); }
       }
+      @keyframes konanReviewStarRotate {
+        from { transform: rotateY(0deg) rotateZ(0deg); }
+        to { transform: rotateY(360deg) rotateZ(360deg); }
+      }
+      .konan-review-rotating-star {
+        display: inline-block;
+        transform-origin: center;
+        animation: konanReviewStarRotate 5s linear infinite;
+        background: linear-gradient(145deg,#fff4b0 5%,#facc15 42%,#d97706 82%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        -webkit-text-stroke: .35px #b77908;
+        filter: drop-shadow(0 3px 3px rgba(180,120,0,.28));
+      }
       @media (prefers-reduced-motion: reduce) {
         .konan-review-backdrop, .konan-review-card { animation: none !important; }
+        .konan-review-rotating-star { animation: none !important; }
       }
     `}</style>
     <div
@@ -6434,16 +6467,20 @@ boxShadow:
             border: 0, borderRadius: "50%", background: "#eef2f7", color: "#475569",
             fontSize: 23, cursor: "pointer" }}>×</button>
         <div style={{ textAlign: "center", padding: "4px 28px 18px" }}>
-          <div style={{ color: "#2563eb", fontSize: 11, fontWeight: 800,
-            letterSpacing: 1, textTransform: "uppercase", marginBottom: 8 }}>
-            KONAN SHOPPING · AVIS CLIENTS
+          <div style={{ display: "flex", justifyContent: "center", marginBottom: 7 }}>
+            <span className="konan-review-rotating-star" aria-hidden="true"
+              style={{ fontSize: 34, lineHeight: 1 }}>★</span>
+          </div>
+          <div style={{ color: "#2563eb", fontSize: 11, fontWeight: 850,
+            letterSpacing: 1.15, textTransform: "uppercase", marginBottom: 8 }}>
+            KONAN SHOPPING · TÉMOIGNAGES CLIENTS
           </div>
           <h2 id="konan-review-title" style={{ margin: 0, color: "#172033",
-            fontSize: "clamp(20px, 5vw, 25px)", lineHeight: 1.25, fontWeight: 850 }}>
-            Ils nous font confiance
+            fontSize: "clamp(21px, 5vw, 27px)", lineHeight: 1.2, fontWeight: 900 }}>
+            La confiance de nos clients, en témoignages
           </h2>
-          <p style={{ margin: "8px 0 0", color: "#64748b", fontSize: 13, lineHeight: 1.55 }}>
-            Découvrez les expériences de nos clients.
+          <p style={{ margin: "9px 0 0", color: "#64748b", fontSize: 13, lineHeight: 1.6 }}>
+            Voici deux expériences partagées par des clients ayant un compte identifié sur KONAN SHOPPING.
           </p>
         </div>
 
@@ -6460,10 +6497,14 @@ boxShadow:
                 <div style={{ minWidth: 0, flex: 1, textAlign: "left" }}>
                   <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 5 }}>
                     <strong style={{ color: "#172033", fontSize: 14 }}>{review.name}</strong>
-                    <span title="Compte identifié" aria-label="Compte identifié"
-                      style={{ display: "inline-grid", placeItems: "center", width: 16, height: 16,
-                        borderRadius: "50%", background: "#1d9bf0", color: "white", fontSize: 11,
-                        fontWeight: 900 }}>✓</span>
+                    <svg title="Compte identifié par KONAN SHOPPING"
+                      aria-label="Compte identifié par KONAN SHOPPING" role="img"
+                      viewBox="0 0 24 24" width="18" height="18"
+                      style={{ flex: "0 0 18px", display: "inline-block", filter: "drop-shadow(0 1px 1px rgba(0,90,180,.2))" }}>
+                      <path fill="#1877F2" d="M9.1 1.4a2.3 2.3 0 0 1 2.9 0l1.1.8 1.4-.1a2.3 2.3 0 0 1 2.5 1.5l.5 1.3 1.3.5a2.3 2.3 0 0 1 1.5 2.5l-.1 1.4.8 1.1a2.3 2.3 0 0 1 0 2.9l-.8 1.1.1 1.4a2.3 2.3 0 0 1-1.5 2.5l-1.3.5-.5 1.3a2.3 2.3 0 0 1-2.5 1.5l-1.4-.1-1.1.8a2.3 2.3 0 0 1-2.9 0L8 21.1l-1.4.1a2.3 2.3 0 0 1-2.5-1.5l-.5-1.3-1.3-.5A2.3 2.3 0 0 1 .8 15.4l.1-1.4-.8-1.1a2.3 2.3 0 0 1 0-2.9l.8-1.1-.1-1.4a2.3 2.3 0 0 1 1.5-2.5l1.3-.5.5-1.3a2.3 2.3 0 0 1 2.5-1.5l1.4.1z" transform="translate(1.5 1.5) scale(.875)" />
+                      <path d="m7.2 12.1 3.1 3.1 6.7-6.7" fill="none" stroke="#fff"
+                        strokeWidth="2.15" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
                   </div>
                   <div aria-label={`${Number(review.rating)} sur 5 étoiles`}
                     style={{ color: "#f59e0b", fontSize: 14, letterSpacing: 1, marginTop: 3 }}>
