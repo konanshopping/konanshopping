@@ -19,7 +19,6 @@ import Confetti from "react-confetti";
 
 import { useNavigate } from "react-router-dom";
 
-import { toast } from "react-toastify";
 
 import {
 
@@ -323,6 +322,9 @@ const [location, setLocation] = useState(null);
 
     useState("");
 
+  // Le tarif reste en attente tant que le client modifie encore sa ville.
+  const [cityConfirmed, setCityConfirmed] = useState(false);
+
   const [district,
 
     setDistrict] =
@@ -354,6 +356,24 @@ const [location, setLocation] = useState(null);
     setLoading] =
 
     useState(false);
+
+  // Verrou synchrone : empêche les doubles soumissions avant le rendu React.
+  const orderInProgress = useRef(false);
+  // Verrou synchrone du coupon : bloque les clics répétés avant le rendu React.
+  const couponInProgress = useRef(false);
+  const [couponApplying, setCouponApplying] = useState(false);
+
+  const [notification, setNotification] = useState(null);
+
+  const notify = (type, message) => {
+    setNotification({ type, message, id: Date.now() });
+  };
+
+  useEffect(() => {
+    if (!notification) return;
+    const timer = window.setTimeout(() => setNotification(null), 4200);
+    return () => window.clearTimeout(timer);
+  }, [notification]);
 
   const [success,
 
@@ -606,23 +626,23 @@ useEffect(() => {
 
 const shipping =
 
-  total >= 50000
+  !cityConfirmed || !city.trim()
 
     ? 0
 
-    : city === ""
+    : total >= 50000
 
     ? 0
 
-    : city === "Douala"
+    : city.trim() === "Douala"
 
     ? 2000
 
-    : city === "Yaoundé"
+    : city.trim() === "Yaoundé"
 
     ? 1500
 
-    : city === "Bafoussam"
+    : city.trim() === "Bafoussam"
 
     ? 2500
 
@@ -793,48 +813,34 @@ window.dispatchEvent(new Event("cartUpdated"));
   // =========================
 
   const applyCoupon = async () => {
+    if (couponInProgress.current || !coupon.trim()) return;
 
-  try {
+    couponInProgress.current = true;
+    setCouponApplying(true);
 
-    const couponHeaders = {};
+    try {
+      const res = await axios.post(
+        "https://konanshopping.com/api/apply-coupon",
+        {
+          code: coupon.trim(),
+          total,
+        },
+        {
+          withCredentials: true,
+        }
+      );
 
-    const res = await axios.post(
-
-      "https://konanshopping.com/api/apply-coupon",
-
-      {
-
-        code: coupon,
-
-        total,
-
-
-      },
-
-      {
-        withCredentials: true,
-        headers: couponHeaders,
-      }
-
-    );
-
-    setDiscount(res.data.discount);
-
-    setCoupon(res.data.coupon.code);
-
-    toast.success("Coupon appliqué ✅");
-
-  } catch (err) {
-
-    toast.error(
-
-      err.response?.data?.message || "Coupon invalide"
-
-    );
-
-  }
-
-};
+      setDiscount(res.data.discount);
+      setCoupon(res.data.coupon.code);
+      notify("success", "Code promotionnel appliqué avec succès.");
+    } catch (err) {
+      // Ne jamais exposer au client les détails techniques renvoyés par le serveur.
+      notify("error", "Impossible d’appliquer ce code promotionnel. Vérifie le code puis réessaie.");
+    } finally {
+      couponInProgress.current = false;
+      setCouponApplying(false);
+    }
+  };
 
   // =========================
 
@@ -866,15 +872,13 @@ window.dispatchEvent(new Event("cartUpdated"));
 
     ) {
 
-      toast.warning(
-
-        "Veuillez remplir toutes les informations obligatoires ⚠️"
-
-      );
+      notify("warning", "Veuillez remplir toutes les informations obligatoires.");
 
       return;
 
     }
+
+    orderInProgress.current = true;
 
     try {
 
@@ -1098,7 +1102,7 @@ localStorage.removeItem(`checkoutCart_${clientId}`);
 
    catch (err) {
 
-  toast.error("Erreur lors de la commande ❌");
+  notify("error", "Impossible de finaliser la commande pour le moment. Vérifie tes informations puis réessaie.");
 
 }
 
@@ -1163,6 +1167,24 @@ return (
 
     )}
 
+    {notification && (
+      <div
+        role="status"
+        aria-live="polite"
+        style={{
+          position: "fixed", top: "max(16px, env(safe-area-inset-top))", right: 16, zIndex: 99999,
+          width: "min( calc(100vw - 32px), 390px)", padding: "15px 17px", borderRadius: 16,
+          display: "flex", alignItems: "center", gap: 12, color: "#111827", background: "#fff",
+          border: `1px solid ${notification.type === "error" ? "#fecaca" : notification.type === "warning" ? "#fde68a" : "#bfdbfe"}`,
+          boxShadow: "0 18px 50px rgba(15,23,42,.18)", fontSize: 14, fontWeight: 650,
+          animation: "checkoutNoticeIn .24s ease-out"
+        }}
+      >
+        <span style={{ width: 9, height: 9, flex: "0 0 9px", borderRadius: "50%", background: notification.type === "error" ? "#dc2626" : notification.type === "warning" ? "#d97706" : "#2563eb" }} />
+        <span style={{ flex: 1 }}>{notification.message}</span>
+        <button type="button" onClick={() => setNotification(null)} aria-label="Fermer la notification" style={{ border: 0, background: "transparent", color: "#64748b", fontSize: 20, cursor: "pointer" }}>×</button>
+      </div>
+    )}
     <div
       className="checkout-ios-root"
       style={{
@@ -1191,6 +1213,7 @@ return (
 
     >
       <style>{`
+        @keyframes checkoutNoticeIn { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
         .checkout-ios-root,
         .checkout-ios-root * {
           box-sizing: border-box;
@@ -1219,6 +1242,12 @@ return (
           border-radius: 14px;
           -webkit-appearance: none;
           appearance: none;
+        }
+
+        .checkout-ios-root .checkout-coupon-input::placeholder {
+          color: #9ca3af;
+          opacity: 0.62;
+          font-weight: 400;
         }
 
         .checkout-ios-root input:focus,
@@ -1252,12 +1281,20 @@ return (
           flex: 0 0 auto;
           height: 100%;
           margin: 0;
+          position: relative;
+          width: 34px;
+          min-width: 34px;
         }
 
         .checkout-ios-root .PhoneInputCountrySelect {
           cursor: pointer;
+          width: 28px;
           min-width: 28px;
           min-height: 42px;
+          opacity: 0;
+          position: absolute;
+          inset: 0 auto 0 0;
+          z-index: 2;
         }
 
         .checkout-ios-root .PhoneInputCountryIcon {
@@ -1334,8 +1371,9 @@ return (
           display: block;
           width: 100%;
           height: 100%;
-          object-fit: contain;
-          padding: 7px;
+          object-fit: cover;
+          object-position: center;
+          padding: 0;
           transition: transform .25s ease;
         }
 
@@ -1407,6 +1445,34 @@ return (
           line-height: 1;
           flex: 0 0 38px;
         }
+
+        .checkout-skeleton {
+          position: relative;
+          overflow: hidden;
+          background: #edf1f7;
+          border-radius: 20px;
+        }
+        .checkout-skeleton::after {
+          content: "";
+          position: absolute;
+          inset: 0;
+          transform: translateX(-100%);
+          background: linear-gradient(90deg, transparent, rgba(255,255,255,.82), transparent);
+          animation: checkoutShimmer 1.35s infinite;
+        }
+        @keyframes checkoutShimmer { to { transform: translateX(100%); } }
+        .checkout-skeleton-card {
+          display: grid; grid-template-columns: 132px minmax(0,1fr); gap: 18px;
+          margin-top: 16px; padding: 16px; border: 1px solid #edf0f5;
+          border-radius: 20px; background: white;
+        }
+        .checkout-skeleton-image { width: 132px; height: 150px; }
+        .checkout-skeleton-line { height: 13px; margin: 10px 0; border-radius: 99px; }
+        @media (max-width: 600px) {
+          .checkout-skeleton-card { grid-template-columns: 112px minmax(0,1fr); gap: 13px; padding: 12px; }
+          .checkout-skeleton-image { width: 112px; height: 132px; }
+        }
+        @media (prefers-reduced-motion: reduce) { .checkout-skeleton::after { animation: none; } }
 
         .checkout-product-remove {
           display: inline-flex;
@@ -2055,7 +2121,11 @@ return (
     list="konan-cameroon-cities"
     required
     value={city}
-    onChange={(e) => setCity(e.target.value)}
+    onChange={(e) => {
+      setCity(e.target.value);
+      setCityConfirmed(false);
+    }}
+    onBlur={() => setCityConfirmed(Boolean(city.trim()))}
     placeholder="Choisir ou saisir une ville"
     autoComplete="address-level2"
     style={{
@@ -2078,7 +2148,7 @@ return (
 
 </div>
 
-{city && (
+{cityConfirmed && city.trim() && (
   <div className="checkout-delivery-info" role="status" aria-live="polite">
     <FaTruck />
     <div>
@@ -2374,6 +2444,8 @@ return (
 
       type="text"
 
+      className="checkout-coupon-input"
+
       placeholder="Code promo"
 
       value={coupon}
@@ -2428,7 +2500,11 @@ return (
 
   <button
 
+    type="button"
+
     onClick={applyCoupon}
+
+    disabled={couponApplying || !coupon.trim()}
 
     style={{
 
@@ -2458,7 +2534,9 @@ return (
 
       fontWeight: "800",
 
-      cursor: "pointer",
+      cursor: couponApplying || !coupon.trim() ? "not-allowed" : "pointer",
+
+      opacity: couponApplying || !coupon.trim() ? 0.72 : 1,
 
       boxShadow:
 
@@ -2490,7 +2568,7 @@ return (
 
   >
 
-    🎁 Appliquer
+    {couponApplying ? "Application..." : "🎁 Appliquer"}
 
   </button>
 
@@ -2687,7 +2765,20 @@ return (
 
   <>
 
-    {cart.map((item) => (
+    {!cartReady ? (
+      <div aria-label="Chargement du panier" aria-busy="true">
+        {[0, 1].map((index) => (
+          <div className="checkout-skeleton-card" key={`checkout-skeleton-${index}`}>
+            <div className="checkout-skeleton checkout-skeleton-image" />
+            <div style={{ minWidth: 0, paddingTop: 8 }}>
+              <div className="checkout-skeleton checkout-skeleton-line" style={{ width: "78%" }} />
+              <div className="checkout-skeleton checkout-skeleton-line" style={{ width: "48%", height: 17, marginTop: 18 }} />
+              <div className="checkout-skeleton checkout-skeleton-line" style={{ width: "62%", marginTop: 20 }} />
+            </div>
+          </div>
+        ))}
+      </div>
+    ) : cart.map((item) => (
       <article
         key={item._id}
         className="checkout-product-card"
@@ -3213,11 +3304,13 @@ return (
 
   >
 
-      {shipping === 0
+      {!cityConfirmed || !city.trim()
 
+        ? "En attente"
+
+        : shipping === 0
         ? "Gratuite 🎉"
-
-        : `${shipping} FCFA`}
+        : `${shipping.toLocaleString("fr-FR")} FCFA`}
 
   </h3>
 
