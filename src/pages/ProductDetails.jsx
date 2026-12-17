@@ -2848,23 +2848,42 @@ new Date(a.createdAt)
 </strong>
 
 {review.accountVerified && (
-  <div
-    title="Compte Konan Shopping connecté"
+  <span
+    title="Compte membre vérifié"
+    aria-label="Compte membre vérifié"
+    role="img"
     style={{
-      background: "linear-gradient(135deg,#dbeafe,#bfdbfe)",
-      color: "#1d4ed8",
-      padding: "3px 8px",
-      borderRadius: "999px",
-      fontSize: "9px",
-      fontWeight: "800",
-      display: "flex",
+      display: "inline-flex",
       alignItems: "center",
-      gap: "4px",
+      justifyContent: "center",
+      width: "17px",
+      height: "17px",
+      flex: "0 0 17px",
+      verticalAlign: "middle",
+      lineHeight: 0,
     }}
   >
-    <FaCheckCircle />
-    Compte
-  </div>
+    <svg
+      viewBox="0 0 24 24"
+      width="100%"
+      height="100%"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        d="M12 1.3 14.2 2.5 16.7 2.3 18 4.5 20.2 5.8 20 8.3 21.2 10.5 20 12.7 20.2 15.2 18 16.5 16.7 18.7 14.2 18.5 12 19.7 9.8 18.5 7.3 18.7 6 16.5 3.8 15.2 4 12.7 2.8 10.5 4 8.3 3.8 5.8 6 4.5 7.3 2.3 9.8 2.5Z"
+        fill="#1877F2"
+      />
+      <path
+        d="m7.8 10.8 2.7 2.7 5.8-5.9"
+        fill="none"
+        stroke="#ffffff"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  </span>
 )}
 
 {review.verifiedPurchase && (
@@ -3362,10 +3381,40 @@ wordBreak:"break-word",
 {reply.name}
 {reply.accountVerified && (
   <span
-    title="Compte Konan Shopping connecté"
-    style={{ color: "#2563eb", display: "inline-flex", alignItems: "center" }}
+    title="Compte membre vérifié"
+    aria-label="Compte membre vérifié"
+    role="img"
+    style={{
+      display: "inline-flex",
+      alignItems: "center",
+      justifyContent: "center",
+      width: "17px",
+      height: "17px",
+      flex: "0 0 17px",
+      verticalAlign: "middle",
+      lineHeight: 0,
+    }}
   >
-    <FaCheckCircle />
+    <svg
+      viewBox="0 0 24 24"
+      width="100%"
+      height="100%"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        d="M12 1.3 14.2 2.5 16.7 2.3 18 4.5 20.2 5.8 20 8.3 21.2 10.5 20 12.7 20.2 15.2 18 16.5 16.7 18.7 14.2 18.5 12 19.7 9.8 18.5 7.3 18.7 6 16.5 3.8 15.2 4 12.7 2.8 10.5 4 8.3 3.8 5.8 6 4.5 7.3 2.3 9.8 2.5Z"
+        fill="#1877F2"
+      />
+      <path
+        d="m7.8 10.8 2.7 2.7 5.8-5.9"
+        fill="none"
+        stroke="#ffffff"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
   </span>
 )}
 
