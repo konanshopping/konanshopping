@@ -645,19 +645,22 @@ const [likedProducts, setLikedProducts] =
 const [heartBurstProducts, setHeartBurstProducts] = useState([]);
 const [heartBurstOrigins, setHeartBurstOrigins] = useState({});
 
-// Popup des avis clients : déclenchée par la première action existante
-// (like ou ajout au panier), avec un délai de 5 secondes.
-// La sélection est propre à la session du navigateur et n'utilise aucun clientId.
+// Invitation aux avis : une seule apparition par visiteur/client,
+// déclenchée par sa première action (like ou ajout au panier) depuis l'accueil.
 const [reviewPromptOpen, setReviewPromptOpen] = useState(false);
-const [reviewPromptScheduled, setReviewPromptScheduled] = useState(false);
-const [reviewPromptReviews, setReviewPromptReviews] = useState([]);
 const showReviewPromptOnce = () => {
   try {
-    if (sessionStorage.getItem("konan_review_prompt_seen") === "1") return;
+    const promptClientId = String(
+      currentClient?._id || getClientStorageId() || getStableGuestId() || 'guest'
+    );
+    const promptStorageKey = `konan_review_prompt_seen_${promptClientId}`;
+    if (localStorage.getItem(promptStorageKey) === '1') return;
+    localStorage.setItem(promptStorageKey, '1');
+    setReviewPromptOpen(true);
   } catch (error) {
-    // Le contrôle de session reste également protégé par l'état React.
+    // En cas de stockage indisponible, la fenêtre reste limitée à cette session.
+    setReviewPromptOpen((wasOpen) => wasOpen ? wasOpen : true);
   }
-  setReviewPromptScheduled(true);
 };
 
 useEffect(() => {
@@ -952,79 +955,6 @@ useState([]);
 
   const [products, setProducts] =
   useState([]);
-
-// Avis authentiques issus des produits déjà chargés par l'API.
-// Seuls les avis de comptes identifiés, avec photo, commentaire et note valide,
-// peuvent être proposés dans la popup. Aucun identifiant client n'est utilisé.
-const popupCustomerReviews = useMemo(() => {
-  const allReviews = (Array.isArray(products) ? products : []).flatMap((product) =>
-    (Array.isArray(product?.reviews) ? product.reviews : []).map((review) => ({
-      ...review,
-      productName: product?.name || product?.title || "Produit KONAN SHOPPING",
-    }))
-  );
-
-  const eligibleReviews = allReviews.filter((review) => {
-    const rating = Number(review?.rating);
-    return review?.accountVerified === true &&
-      typeof review?.name === "string" && review.name.trim() !== "" &&
-      typeof review?.avatar === "string" && review.avatar.trim() !== "" &&
-      typeof review?.comment === "string" && review.comment.trim() !== "" &&
-      Number.isFinite(rating) && rating >= 1 && rating <= 5;
-  });
-
-  // Un seul avis par nom de client : impossible de tirer deux avis
-  // attribués au même nom, même s'ils concernent des produits différents.
-  const uniqueCustomers = new Map();
-  eligibleReviews.forEach((review) => {
-    const customerKey = review.name
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .trim()
-      .replace(/\s+/g, " ")
-      .toLocaleLowerCase("fr");
-    if (customerKey && !uniqueCustomers.has(customerKey)) {
-      uniqueCustomers.set(customerKey, review);
-    }
-  });
-
-  return Array.from(uniqueCustomers.values());
-}, [products]);
-
-// Attend que les produits et leurs avis soient disponibles, puis ouvre la popup
-// 5 secondes après l'action. Deux avis distincts sont tirés au hasard par session.
-useEffect(() => {
-  if (!reviewPromptScheduled || reviewPromptOpen) return;
-
-  try {
-    if (sessionStorage.getItem("konan_review_prompt_seen") === "1") {
-      setReviewPromptScheduled(false);
-      return;
-    }
-  } catch (error) {
-    // Continuer avec la protection d'état React si sessionStorage est indisponible.
-  }
-
-  if (popupCustomerReviews.length < 2) return;
-
-  const timer = window.setTimeout(() => {
-    const shuffled = [...popupCustomerReviews];
-    for (let i = shuffled.length - 1; i > 0; i -= 1) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-    }
-    setReviewPromptReviews(shuffled.slice(0, 2));
-    setReviewPromptOpen(true);
-    setReviewPromptScheduled(false);
-    try {
-      sessionStorage.setItem("konan_review_prompt_seen", "1");
-    } catch (error) {
-      // L'affichage reste limité par l'état React pour cette page.
-    }
-  }, 5000);
-
-  return () => window.clearTimeout(timer);
-}, [reviewPromptScheduled, reviewPromptOpen, popupCustomerReviews]);
 
 const [homeLoading, setHomeLoading] =
   useState(true);
@@ -6415,51 +6345,26 @@ boxShadow:
     <style>{`
       @keyframes konanReviewBackdropIn { from { opacity: 0; } to { opacity: 1; } }
       @keyframes konanReviewCardIn {
-        from { opacity: 0; transform: translateY(18px) scale(.97); }
-        to { opacity: 1; transform: translateY(0) scale(1); }
+        0% { opacity: 0; transform: translateY(24px) scale(.94); }
+        70% { opacity: 1; transform: translateY(-3px) scale(1.01); }
+        100% { opacity: 1; transform: translateY(0) scale(1); }
       }
-      @keyframes konanReviewStarRotate {
-        from { transform: rotateY(0deg) rotateZ(0deg); }
-        to { transform: rotateY(360deg) rotateZ(360deg); }
+      @keyframes konanReviewStarSpin {
+        0% { transform: perspective(500px) rotateY(0deg) rotateZ(-8deg) scale(.88); }
+        50% { transform: perspective(500px) rotateY(180deg) rotateZ(8deg) scale(1.08); }
+        100% { transform: perspective(500px) rotateY(360deg) rotateZ(-8deg) scale(.88); }
       }
-      .konan-review-rotating-star {
-        display: inline-block;
-        transform-origin: center;
-        animation: konanReviewStarRotate 5s linear infinite;
-        background: linear-gradient(145deg,#fff9c4 3%,#facc15 38%,#f59e0b 68%,#b45309 100%);
-        -webkit-background-clip: text;
-        background-clip: text;
-        color: transparent;
-        -webkit-text-stroke: .7px #b77908;
-        filter: drop-shadow(0 5px 7px rgba(180,120,0,.32));
+      @keyframes konanReviewStarGlow {
+        0%,100% { filter: drop-shadow(0 5px 7px rgba(180,105,0,.25)); }
+        50% { filter: drop-shadow(0 8px 17px rgba(245,158,11,.65)); }
       }
-      .konan-review-benefit {
-        display: flex;
-        align-items: flex-start;
-        gap: 10px;
-        padding: 11px 12px;
-        border: 1px solid #e5edf8;
-        border-radius: 13px;
-        background: #f8fbff;
-        color: #334155;
-        text-align: left;
-        font-size: 12px;
-        line-height: 1.5;
-      }
-      .konan-review-benefit-icon {
-        display: grid;
-        place-items: center;
-        width: 30px;
-        height: 30px;
-        flex: 0 0 30px;
-        border-radius: 10px;
-        background: #e8f1ff;
-        color: #2563eb;
-        font-size: 15px;
+      @keyframes konanReviewSparkle {
+        0%,100% { opacity: .25; transform: scale(.65); }
+        50% { opacity: 1; transform: scale(1.25); }
       }
       @media (prefers-reduced-motion: reduce) {
-        .konan-review-backdrop, .konan-review-card { animation: none !important; }
-        .konan-review-rotating-star { animation: none !important; }
+        .konan-review-backdrop, .konan-review-card, .konan-review-star,
+        .konan-review-sparkle { animation: none !important; }
       }
     `}</style>
     <div
@@ -6467,119 +6372,75 @@ boxShadow:
       role="presentation"
       onClick={() => setReviewPromptOpen(false)}
       style={{
-        position: "fixed", inset: 0, zIndex: 2147483000,
-        display: "flex", alignItems: "center", justifyContent: "center",
-        padding: "max(12px, env(safe-area-inset-top)) 14px max(12px, env(safe-area-inset-bottom))",
-        boxSizing: "border-box", background: "rgba(15,23,42,.64)",
-        backdropFilter: "blur(7px)", WebkitBackdropFilter: "blur(7px)",
-        animation: "konanReviewBackdropIn .22s ease both", overflowY: "auto"
+        position: 'fixed', inset: 0, zIndex: 2147483000,
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        padding: '20px', boxSizing: 'border-box',
+        background: 'rgba(15,23,42,.62)', backdropFilter: 'blur(7px)',
+        WebkitBackdropFilter: 'blur(7px)', animation: 'konanReviewBackdropIn .25s ease both'
       }}
     >
       <section
         className="konan-review-card"
-        role="dialog" aria-modal="true" aria-labelledby="konan-review-title"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="konan-review-title"
         onClick={(event) => event.stopPropagation()}
         style={{
-          position: "relative", width: "min(100%, 470px)", maxHeight: "min(88dvh, 760px)",
-          overflowY: "auto", WebkitOverflowScrolling: "touch", boxSizing: "border-box",
-          borderRadius: 24, padding: "25px 20px 20px", background: "#fff",
-          boxShadow: "0 25px 80px rgba(0,0,0,.3)", animation: "konanReviewCardIn .3s ease both"
+          position: 'relative', width: 'min(100%, 390px)', boxSizing: 'border-box',
+          overflow: 'hidden', borderRadius: '26px', padding: '30px 24px 24px',
+          textAlign: 'center', background: 'linear-gradient(155deg,#ffffff 0%,#f8fbff 100%)',
+          border: '1px solid rgba(255,255,255,.9)',
+          boxShadow: '0 25px 80px rgba(0,0,0,.28)',
+          animation: 'konanReviewCardIn .48s cubic-bezier(.2,.8,.2,1) both'
         }}
       >
-        <button type="button" aria-label="Fermer" onClick={() => setReviewPromptOpen(false)}
-          style={{ position: "absolute", top: 12, right: 12, width: 36, height: 36,
-            border: 0, borderRadius: "50%", background: "#eef2f7", color: "#475569",
-            fontSize: 23, cursor: "pointer" }}>×</button>
-        <div style={{ textAlign: "center", padding: "4px 28px 18px" }}>
-          <div style={{ display: "flex", justifyContent: "center", marginBottom: 7 }}>
-            <span className="konan-review-rotating-star" aria-hidden="true"
-              style={{ fontSize: 76, lineHeight: 1, margin: "2px 0 8px" }}>★</span>
-          </div>
-          <div style={{ color: "#2563eb", fontSize: 11, fontWeight: 850,
-            letterSpacing: 1.15, textTransform: "uppercase", marginBottom: 8 }}>
-            KONAN SHOPPING · TÉMOIGNAGES CLIENTS
-          </div>
-          <h2 id="konan-review-title" style={{ margin: 0, color: "#172033",
-            fontSize: "clamp(21px, 5vw, 27px)", lineHeight: 1.2, fontWeight: 900 }}>
-            Votre avis nous aide à faire mieux !
-          </h2>
-          <p style={{ margin: "9px 0 0", color: "#64748b", fontSize: 13, lineHeight: 1.65 }}>
-            Chez KONAN SHOPPING, chaque opinion compte. Vos retours nous aident à améliorer la qualité de nos produits et permettent aux autres clients de faire des choix plus éclairés.
-          </p>
+        <button
+          type="button" aria-label="Fermer"
+          onClick={() => setReviewPromptOpen(false)}
+          style={{ position: 'absolute', top: 12, right: 14, width: 34, height: 34,
+            border: 0, borderRadius: '50%', background: '#eef2f7', color: '#64748b',
+            fontSize: 22, lineHeight: 1, cursor: 'pointer' }}
+        >×</button>
+        <div style={{ position: 'relative', width: 112, height: 106, margin: '0 auto 15px',
+          display: 'grid', placeItems: 'center' }}>
+          <span className="konan-review-sparkle" style={{ position: 'absolute', top: 8, left: 7,
+            color: '#fbbf24', fontSize: 18, animation: 'konanReviewSparkle 1.8s ease-in-out infinite' }}>✦</span>
+          <span className="konan-review-sparkle" style={{ position: 'absolute', top: 18, right: 3,
+            color: '#f59e0b', fontSize: 15, animation: 'konanReviewSparkle 1.5s .3s ease-in-out infinite' }}>✧</span>
+          <span className="konan-review-sparkle" style={{ position: 'absolute', bottom: 8, right: 12,
+            color: '#fbbf24', fontSize: 20, animation: 'konanReviewSparkle 1.9s .5s ease-in-out infinite' }}>✦</span>
+          <FaStar className="konan-review-star" aria-hidden="true" style={{
+            fontSize: 76, color: '#fbbf24',
+            background: 'linear-gradient(145deg,#fff7ad 4%,#ffd447 32%,#f59e0b 67%,#b45309 100%)',
+            WebkitBackgroundClip: 'text', backgroundClip: 'text', WebkitTextFillColor: 'transparent',
+            animation: 'konanReviewStarSpin 4.2s ease-in-out infinite, konanReviewStarGlow 2.2s ease-in-out infinite',
+            transformStyle: 'preserve-3d'
+          }} />
         </div>
-
-        <div style={{ display: "grid", gap: 8, marginBottom: 17 }}>
-          <div className="konan-review-benefit">
-            <span className="konan-review-benefit-icon" aria-hidden="true">✦</span>
-            <span><strong style={{ color: "#172033" }}>Vous nous faites progresser.</strong><br />Vos remarques, suggestions et évaluations nous aident à améliorer nos produits et nos services.</span>
-          </div>
-          <div className="konan-review-benefit">
-            <span className="konan-review-benefit-icon" aria-hidden="true">♥</span>
-            <span><strong style={{ color: "#172033" }}>Vous guidez les autres clients.</strong><br />Votre expérience aide chacun à mieux connaître les produits avant de faire son choix.</span>
-          </div>
-          <div className="konan-review-benefit">
-            <span className="konan-review-benefit-icon" aria-hidden="true">✎</span>
-            <span><strong style={{ color: "#172033" }}>Tous les avis sont utiles.</strong><br />Que vous ayez acheté le produit ou non, vous pouvez partager votre expérience, vos impressions ou vos questions.</span>
-          </div>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 11px',
+          borderRadius: 30, background: '#eff6ff', color: '#2563eb', fontSize: 11,
+          fontWeight: 800, letterSpacing: '.7px', textTransform: 'uppercase', marginBottom: 12 }}>
+          Votre avis compte
         </div>
-
-        <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "0 0 10px", color: "#172033" }}>
-          <span style={{ color: "#2563eb", fontSize: 17 }} aria-hidden="true">✓</span>
-          <strong style={{ fontSize: 13 }}>Des avis de clients aux comptes identifiés</strong>
-        </div>
-        <div style={{ display: "grid", gap: 12 }}>
-          {reviewPromptReviews.map((review, index) => (
-            <article key={`${review._id || review.createdAt || "review"}-${index}`}
-              style={{ border: "1px solid #e6edf5", borderRadius: 17, padding: 14,
-                background: "linear-gradient(145deg,#fff 0%,#f8fbff 100%)" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
-                <img src={review.avatar} alt={`Photo de ${review.name}`}
-                  loading="lazy" referrerPolicy="no-referrer"
-                  style={{ width: 46, height: 46, flex: "0 0 46px", borderRadius: "50%",
-                    objectFit: "cover", background: "#e2e8f0", border: "2px solid #dbeafe" }} />
-                <div style={{ minWidth: 0, flex: 1, textAlign: "left" }}>
-                  <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 5 }}>
-                    <strong style={{ color: "#172033", fontSize: 14 }}>{review.name}</strong>
-                    <svg title="Compte identifié par KONAN SHOPPING"
-                      aria-label="Compte identifié par KONAN SHOPPING" role="img"
-                      viewBox="0 0 24 24" width="18" height="18"
-                      style={{ flex: "0 0 18px", display: "inline-block", filter: "drop-shadow(0 1px 1px rgba(0,90,180,.2))" }}>
-                      <path fill="#1877F2" d="M9.1 1.4a2.3 2.3 0 0 1 2.9 0l1.1.8 1.4-.1a2.3 2.3 0 0 1 2.5 1.5l.5 1.3 1.3.5a2.3 2.3 0 0 1 1.5 2.5l-.1 1.4.8 1.1a2.3 2.3 0 0 1 0 2.9l-.8 1.1.1 1.4a2.3 2.3 0 0 1-1.5 2.5l-1.3.5-.5 1.3a2.3 2.3 0 0 1-2.5 1.5l-1.4-.1-1.1.8a2.3 2.3 0 0 1-2.9 0L8 21.1l-1.4.1a2.3 2.3 0 0 1-2.5-1.5l-.5-1.3-1.3-.5A2.3 2.3 0 0 1 .8 15.4l.1-1.4-.8-1.1a2.3 2.3 0 0 1 0-2.9l.8-1.1-.1-1.4a2.3 2.3 0 0 1 1.5-2.5l1.3-.5.5-1.3a2.3 2.3 0 0 1 2.5-1.5l1.4.1z" transform="translate(1.5 1.5) scale(.875)" />
-                      <path d="m7.2 12.1 3.1 3.1 6.7-6.7" fill="none" stroke="#fff"
-                        strokeWidth="2.15" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                  </div>
-                  <div aria-label={`${Number(review.rating)} sur 5 étoiles`}
-                    style={{ color: "#f59e0b", fontSize: 14, letterSpacing: 1, marginTop: 3 }}>
-                    {"★".repeat(Math.max(1, Math.min(5, Number(review.rating))))}
-                    <span style={{ color: "#dbe2ea" }}>{"★".repeat(5 - Math.max(1, Math.min(5, Number(review.rating))))}</span>
-                  </div>
-                </div>
-                {review.verifiedPurchase === true && (
-                  <span style={{ flex: "0 0 auto", padding: "5px 7px", borderRadius: 20,
-                    background: "#ecfdf5", color: "#047857", fontSize: 9, fontWeight: 800 }}>
-                    Achat vérifié
-                  </span>
-                )}
-              </div>
-              <p style={{ margin: "12px 0 8px", textAlign: "left", color: "#334155",
-                fontSize: 13, lineHeight: 1.65, overflowWrap: "anywhere" }}>
-                “{review.comment}”
-              </p>
-              <div style={{ textAlign: "left", color: "#94a3b8", fontSize: 10, fontWeight: 700 }}>
-                Produit : {review.productName}
-              </div>
-            </article>
-          ))}
-        </div>
-
+        <h2 id="konan-review-title" style={{ margin: '0 0 11px', color: '#172033',
+          fontSize: 23, lineHeight: 1.25, fontWeight: 850 }}>
+          Aidez-nous à faire mieux !
+        </h2>
+        <p style={{ margin: '0 auto 22px', maxWidth: 310, color: '#64748b',
+          fontSize: 14, lineHeight: 1.7 }}>
+          Saviez-vous que vous pouvez laisser un avis sur un produit ? Votre commentaire nous aide à améliorer continuellement la qualité de nos produits et de nos services.
+        </p>
         <button type="button" onClick={() => setReviewPromptOpen(false)} style={{
-          width: "100%", minHeight: 47, marginTop: 16, border: 0, borderRadius: 13,
-          cursor: "pointer", color: "#fff", fontSize: 14, fontWeight: 800,
-          background: "linear-gradient(110deg,#2563eb 0%,#4f46e5 100%)"
+          width: '100%', minHeight: 48, border: 0, borderRadius: 14, cursor: 'pointer',
+          color: '#fff', fontSize: 14, fontWeight: 800,
+          background: 'linear-gradient(110deg,#2563eb 0%,#4f46e5 100%)',
+          boxShadow: '0 9px 20px rgba(37,99,235,.24)'
         }}>
-          Merci, je continue ma visite
+          Compris, je participerai !
         </button>
+        <p style={{ margin: '13px 0 0', color: '#94a3b8', fontSize: 10 }}>
+          KONAN SHOPPING CAMEROUN · Votre satisfaction, notre priorité.
+        </p>
       </section>
     </div>
   </>,
