@@ -1209,67 +1209,53 @@ useEffect(() => {
     try {
 
       // =========================
-      // CACHE EXISTANT
+      // AFFICHAGE RAPIDE DU CACHE
       // =========================
 
-      const cached =
-        sessionStorage.getItem(
-          "konan_home_products"
-        );
+      const cached = sessionStorage.getItem("konan_home_products");
 
       if (cached) {
-
-        console.log(
-          "PRODUITS RÉCUPÉRÉS DU CACHE"
-        );
-
-        const cachedProducts = (() => {
-          try {
-            const parsed = JSON.parse(cached);
-            return Array.isArray(parsed) ? parsed : null;
-          } catch {
+        try {
+          const cachedProducts = JSON.parse(cached);
+          if (Array.isArray(cachedProducts)) {
+            setProducts(cachedProducts);
+            setHomeLoading(false);
+          } else {
             sessionStorage.removeItem("konan_home_products");
-            return null;
           }
-        })();
-
-        if (cachedProducts) {
-          setProducts(cachedProducts);
-        } else {
+        } catch {
           sessionStorage.removeItem("konan_home_products");
         }
-
-        setHomeLoading(false);
-
-        return;
       }
 
       // =========================
-      // PREMIÈRE CHARGE
+      // REVALIDATION DES PRODUITS ET DES AVIS
       // =========================
-
-      setHomeLoading(true);
+      // Le cache affiche immédiatement les cartes, puis l'API remplace
+      // les données avec la version la plus récente (dont reviews).
 
       const res = await axios.get(
-        "https://konanshopping.com/api/products"
+        `https://konanshopping.com/api/products?_konan_refresh=${Date.now()}`,
+        {
+          withCredentials: true,
+          headers: {
+            "Cache-Control": "no-cache",
+            Pragma: "no-cache",
+          },
+        }
       );
 
-      const productsData =
-        res.data;
+      const productsData = Array.isArray(res.data)
+        ? res.data
+        : Array.isArray(res.data?.products)
+          ? res.data.products
+          : [];
 
-      setProducts(
-        productsData
-      );
-
-      // =========================
-      // SAUVEGARDE CACHE
-      // =========================
+      setProducts(productsData);
 
       sessionStorage.setItem(
         "konan_home_products",
-        JSON.stringify(
-          productsData
-        )
+        JSON.stringify(productsData)
       );
 
     }
@@ -4591,8 +4577,24 @@ transition:"transform .35s ease",
     const alreadyExists =
       favorites.find(
         (item) =>
-          item._id === product._id
+          String(item._id) === String(product._id)
       );
+
+    // Vibration courte et discrète, sans jouer de son.
+    try {
+      if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+        navigator.vibrate(24);
+      }
+    } catch {}
+
+    // Mise à jour optimiste : le cœur réagit immédiatement au clic.
+    setLikedProducts((previous) => {
+      const current = Array.isArray(previous) ? previous.map(String) : [];
+      const productId = String(product._id);
+      return alreadyExists
+        ? current.filter((id) => id !== productId)
+        : current.includes(productId) ? current : [...current, productId];
+    });
 
     // ======================
     // RETIRER FAVORI
@@ -4708,115 +4710,60 @@ window.dispatchEvent(
   }}
 
   style={{
-
     position: "absolute",
-
-    top: "12px",
-
-    right: "12px",
-
-    width: "34px",
-
-    height: "34px",
-
+    top: "10px",
+    right: "10px",
+    width: "44px",
+    height: "44px",
+    minWidth: "44px",
+    minHeight: "44px",
     borderRadius: "50%",
-
-    border: "none",
-
-    background:
-
-readSafeArray(favoritesKey)?.find(
-  (item) =>
-    item._id === product._id
-)
-
-? "#2563eb"
-
-: "#f3f4f6",
-
-    color:
-
-readSafeArray(favoritesKey)?.find(
-  (item) =>
-    item._id === product._id
-)
-
-? "white"
-
-: "#9ca3af",
-
-    fontSize: "15px",
-
+    border: likedProducts.includes(String(product._id))
+      ? "1px solid rgba(37,99,235,0.24)"
+      : "1px solid rgba(148,163,184,0.22)",
+    background: likedProducts.includes(String(product._id))
+      ? "#eff6ff"
+      : "rgba(255,255,255,0.97)",
+    color: likedProducts.includes(String(product._id)) ? "#2563eb" : "#64748b",
+    fontSize: "19px",
     cursor: "pointer",
-
     display: "flex",
-
     alignItems: "center",
-
     justifyContent: "center",
-
-    transition: "all 0.3s ease",
-
-    boxShadow:
-      "0 6px 18px rgba(0,0,0,0.10)",
-
-    zIndex: "10",
-
+    transition: "background 160ms ease, border-color 160ms ease, transform 160ms ease, box-shadow 160ms ease",
+    boxShadow: likedProducts.includes(String(product._id))
+      ? "0 5px 16px rgba(37,99,235,0.20)"
+      : "0 4px 13px rgba(15,23,42,0.13)",
+    zIndex: 10,
+    touchAction: "manipulation",
+    WebkitTapHighlightColor: "transparent",
+    transform: likedProducts.includes(String(product._id)) ? "scale(1.04)" : "scale(1)",
   }}
-
   onMouseEnter={(e) => {
-
-    e.currentTarget.style.transform =
-      "scale(1.08)";
-
-    e.currentTarget.style.boxShadow =
-      "0 10px 22px rgba(37,99,235,0.18)";
-
+    e.currentTarget.style.transform = "scale(1.08)";
+    e.currentTarget.style.boxShadow = "0 8px 20px rgba(37,99,235,0.20)";
   }}
-
   onMouseLeave={(e) => {
-
-    e.currentTarget.style.transform =
-      "scale(1)";
-
-    e.currentTarget.style.boxShadow =
-      "0 6px 18px rgba(0,0,0,0.10)";
-
+    e.currentTarget.style.transform = likedProducts.includes(String(product._id))
+      ? "scale(1.04)"
+      : "scale(1)";
+    e.currentTarget.style.boxShadow = likedProducts.includes(String(product._id))
+      ? "0 5px 16px rgba(37,99,235,0.20)"
+      : "0 4px 13px rgba(15,23,42,0.13)";
   }}
 
 >
 
   <FaHeart
-
-style={{
-
-color:
-
-readSafeArray(favoritesKey)?.find(
-(item) =>
-item._id === product._id
-)
-
-? "white"
-
-: "#9ca3af",
-
-transition: "0.3s",
-
-filter:
-
-readSafeArray(favoritesKey)?.find(
-(item) =>
-item._id === product._id
-)
-
-? "drop-shadow(0 2px 8px rgba(255,255,255,0.35))"
-
-: "none",
-
-}}
-
-/>
+    style={{
+      color: likedProducts.includes(String(product._id)) ? "#2563eb" : "#94a3b8",
+      transition: "color 160ms ease, transform 160ms ease, filter 160ms ease",
+      transform: likedProducts.includes(String(product._id)) ? "scale(1.08)" : "scale(1)",
+      filter: likedProducts.includes(String(product._id))
+        ? "drop-shadow(0 2px 5px rgba(37,99,235,0.24))"
+        : "none",
+    }}
+  />
 
 </button>
 
@@ -4994,26 +4941,50 @@ avis )
 
 </div>
 
-    <h2
+    <div
       style={{
-        margin: 0,
-
-        color: "var(--season-primary, #4B2E83)",
-
-        fontSize:
-          viewportWidth < 600
-            ? "16px"
-            : viewportWidth < 768
-              ? "19px"
-              : "24px",
-
+        display: "flex",
+        alignItems: "baseline",
+        flexWrap: "wrap",
+        columnGap: "8px",
+        rowGap: "2px",
         marginBottom: "14px",
-
-        fontWeight: "900",
+        minWidth: 0,
       }}
     >
-      {product.price} FCFA
-    </h2>
+      <h2
+        style={{
+          margin: 0,
+          color: "var(--season-primary, #2563eb)",
+          fontSize:
+            viewportWidth < 600
+              ? "16px"
+              : viewportWidth < 768
+                ? "19px"
+                : "24px",
+          fontWeight: "900",
+          lineHeight: 1.2,
+        }}
+      >
+        {Number(product.price || 0).toLocaleString("fr-FR")} FCFA
+      </h2>
+
+      {Number.isFinite(Number(product.price)) && Number(product.price) > 0 && (
+        <span
+          title="Prix de référence estimatif, non présenté comme un ancien prix réellement pratiqué"
+          style={{
+            color: "#9ca3af",
+            fontSize: viewportWidth < 600 ? "10px" : "12px",
+            fontWeight: "600",
+            textDecoration: "line-through",
+            textDecorationThickness: "1px",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {(Math.ceil((Number(product.price) * 1.2) / 100) * 100).toLocaleString("fr-FR")} FCFA
+        </span>
+      )}
+    </div>
 
     <div
       style={{

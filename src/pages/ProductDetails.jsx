@@ -390,6 +390,11 @@ const [reviewComment,
 setReviewComment] =
   useState("");
 
+// Verrou anti-double-clic et état du bouton de publication.
+const [reviewSubmitting, setReviewSubmitting] = useState(false);
+const [reviewPublished, setReviewPublished] = useState(false);
+const reviewSubmitLock = useRef(false);
+
   const [replyText,
 setReplyText] =
 useState("");
@@ -821,6 +826,20 @@ async () => {
     return;
   }
 
+  if (reviewSubmitLock.current || reviewPublished) return;
+  reviewSubmitLock.current = true;
+  setReviewSubmitting(true);
+  let reviewWasPublished = false;
+
+  // Retour haptique bref sur les appareils compatibles.
+  try {
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+      navigator.vibrate([28, 18, 38]);
+    }
+  } catch (_) {
+    // La vibration est facultative et ne bloque jamais la publication.
+  }
+
   try {
 
     // FORM DATA
@@ -862,6 +881,8 @@ async () => {
     }
 
     notify("Votre avis a été publié avec succès.", "success");
+    reviewWasPublished = true;
+    setReviewPublished(true);
 
     // RESET FORM
 
@@ -886,6 +907,9 @@ async () => {
       safeServerMessage(err, err?.userMessage || "Erreur lors de la publication de l’avis."),
       "error"
     );
+  } finally {
+    setReviewSubmitting(false);
+    if (!reviewWasPublished) reviewSubmitLock.current = false;
   }
 
 };
@@ -2654,58 +2678,43 @@ Ajouter des photos
 {/* BUTTON */}
 
 <button
+  type="button"
   onClick={submitReview}
-
+  disabled={reviewSubmitting || reviewPublished}
   onMouseEnter={(e) => {
-    if (!mobile) {
-      e.currentTarget.style.transform =
-        "translateY(-2px)";
+    if (!mobile && !reviewSubmitting && !reviewPublished) {
+      e.currentTarget.style.transform = "translateY(-2px)";
     }
   }}
-
   onMouseLeave={(e) => {
-    e.currentTarget.style.transform =
-      "translateY(0px)";
+    e.currentTarget.style.transform = "translateY(0px)";
   }}
-
   style={{
     marginTop: "8px",
-
     width: "100%",
-
     border: "none",
-
-    background:
-      "linear-gradient(135deg,var(--season-secondary, #3b82f6),var(--season-primary, #2563eb))",
-
+    background: (reviewSubmitting || reviewPublished)
+      ? "#9CA3AF"
+      : "linear-gradient(135deg,var(--season-secondary, #3b82f6),var(--season-primary, #2563eb))",
     color: "white",
-
     padding: mobile ? "15px" : "12px",
-
     borderRadius: "14px",
-
-    cursor: "pointer",
-
+    cursor: (reviewSubmitting || reviewPublished) ? "not-allowed" : "pointer",
     fontWeight: "800",
-
     fontSize: mobile ? "15px" : "13px",
-
     display: "flex",
-
     alignItems: "center",
-
     justifyContent: "center",
-
     gap: "10px",
-
     transition: "0.3s ease",
-
-    boxShadow:
-      "0 10px 20px color-mix(in srgb, var(--season-primary, #2563eb) 16%, transparent)",
+    opacity: (reviewSubmitting || reviewPublished) ? 0.88 : 1,
+    boxShadow: (reviewSubmitting || reviewPublished)
+      ? "none"
+      : "0 10px 20px color-mix(in srgb, var(--season-primary, #2563eb) 16%, transparent)",
   }}
 >
   <FaStar />
-  Publier l'avis
+  {reviewSubmitting ? "Publication en cours..." : reviewPublished ? "Avis publié" : "Publier l'avis"}
 </button>
 
 </div>
