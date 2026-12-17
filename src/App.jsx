@@ -20,6 +20,7 @@ import {
 import { useNavigate } from "react-router-dom";
 
 import axios from "axios";
+import { createPortal } from "react-dom";
 
 // Les JWT sont maintenant transportés uniquement par les cookies HttpOnly.
 // Aucun token d'authentification n'est lu ou envoyé depuis localStorage.
@@ -642,6 +643,7 @@ const [likedProducts, setLikedProducts] =
 
 // Animation décorative déclenchée uniquement lorsqu'un produit est ajouté aux favoris.
 const [heartBurstProducts, setHeartBurstProducts] = useState([]);
+const [heartBurstOrigins, setHeartBurstOrigins] = useState({});
 
 useEffect(() => {
   const updateLikedProducts = () => {
@@ -3981,7 +3983,7 @@ if (
 
 <div
   style={{
-    marginBottom: "35px",
+    marginBottom: viewportWidth < 600 ? "22px" : "28px",
   }}
 >
 
@@ -3990,7 +3992,7 @@ if (
       display: "flex",
       justifyContent: "space-between",
       alignItems: "center",
-      marginBottom: "20px",
+      marginBottom: viewportWidth < 600 ? "12px" : "16px",
     }}
   >
 
@@ -4068,7 +4070,7 @@ if (
   style={{
     display: "flex",
     flexDirection: "column",
-    gap: "18px",
+    gap: viewportWidth < 600 ? "10px" : "12px",
     width: "100%",
     maxWidth: "100%",
     minWidth: 0,
@@ -4381,7 +4383,7 @@ Essayez une autre image ou utilisez une photo plus claire pour améliorer la rec
     flexDirection: "row",
     flexWrap: "nowrap",
     alignItems: "stretch",
-    gap: "14px",
+    gap: viewportWidth < 600 ? "10px" : "12px",
     width: "100%",
     maxWidth: "100%",
     minWidth: 0,
@@ -4393,8 +4395,9 @@ Essayez une autre image ou utilisez une photo plus claire pour améliorer la rec
     touchAction: "pan-x pan-y",
     scrollSnapType: "x proximity",
     scrollbarWidth: "none",
-    paddingTop: "48px",
-    paddingBottom: "8px",
+    // Espace réduit au-dessus de chaque rangée de produits.
+    paddingTop: viewportWidth < 600 ? "8px" : "12px",
+    paddingBottom: "6px",
   }}
 >
 {row.map((product) => (
@@ -4501,6 +4504,8 @@ viewportWidth < 380
 
 background:"var(--season-surface-soft, #F9FAFB)",
 
+borderRadius:"15px 15px 0 0",
+
 overflow:"hidden",
 
 display:"flex",
@@ -4602,6 +4607,16 @@ transition:"transform .35s ease",
 
     if (!alreadyExists) {
       const animatedProductId = String(product._id);
+      // Les particules sont rendues dans document.body pour pouvoir sortir
+      // visuellement de la carte sans être coupées par le carrousel horizontal.
+      const burstRect = e.currentTarget.getBoundingClientRect();
+      setHeartBurstOrigins((previous) => ({
+        ...previous,
+        [animatedProductId]: {
+          x: burstRect.left + burstRect.width / 2,
+          y: burstRect.top + burstRect.height / 2,
+        },
+      }));
       setHeartBurstProducts((previous) =>
         previous.includes(animatedProductId)
           ? previous
@@ -4611,7 +4626,12 @@ transition:"transform .35s ease",
         setHeartBurstProducts((previous) =>
           previous.filter((id) => id !== animatedProductId)
         );
-      }, 1450);
+        setHeartBurstOrigins((previous) => {
+          const next = { ...previous };
+          delete next[animatedProductId];
+          return next;
+        });
+      }, 1650);
     }
 
     // ======================
@@ -4729,17 +4749,17 @@ window.dispatchEvent(
 
   style={{
     position: "absolute",
-    top: "10px",
-    right: "10px",
-    width: "44px",
-    height: "44px",
-    minWidth: "44px",
-    minHeight: "44px",
+    top: viewportWidth < 600 ? "8px" : "10px",
+    right: viewportWidth < 600 ? "8px" : "10px",
+    width: viewportWidth < 600 ? "36px" : "44px",
+    height: viewportWidth < 600 ? "36px" : "44px",
+    minWidth: viewportWidth < 600 ? "36px" : "44px",
+    minHeight: viewportWidth < 600 ? "36px" : "44px",
     borderRadius: "50%",
     border: "1px solid rgba(148,163,184,0.22)",
     background: "rgba(255,255,255,0.97)",
     color: likedProducts.includes(String(product._id)) ? "#075de8" : "#64748b",
-    fontSize: "20px",
+    fontSize: viewportWidth < 600 ? "21px" : "20px",
     cursor: "pointer",
     display: "flex",
     alignItems: "center",
@@ -4766,6 +4786,7 @@ window.dispatchEvent(
 
   <FaHeart
     style={{
+      fontSize: viewportWidth < 600 ? "21px" : "20px",
       color: likedProducts.includes(String(product._id)) ? "#075de8" : "#94a3b8",
       transition: "color 180ms ease, transform 220ms cubic-bezier(.2,.9,.3,1.4), filter 180ms ease",
       transform: likedProducts.includes(String(product._id)) ? "scale(1.18)" : "scale(1)",
@@ -4777,43 +4798,79 @@ window.dispatchEvent(
     }}
   />
 
-  {heartBurstProducts.includes(String(product._id)) && (
-    <>
-      <style>{`
-        @keyframes konanBlueHeartFloat {
-          0% { opacity: 0; transform: translate(-50%, 5px) scale(.45) rotate(-12deg); }
-          15% { opacity: 1; }
-          100% { opacity: 0; transform: translate(calc(-50% + var(--heart-drift)), -43px) scale(1.05) rotate(var(--heart-rotation)); }
-        }
-      `}</style>
-      {[
-        { left: "18%", delay: "0ms", drift: "-9px", rotation: "-18deg", size: 10 },
-        { left: "38%", delay: "75ms", drift: "5px", rotation: "14deg", size: 12 },
-        { left: "60%", delay: "25ms", drift: "-4px", rotation: "-10deg", size: 9 },
-        { left: "80%", delay: "110ms", drift: "10px", rotation: "20deg", size: 11 },
-        { left: "50%", delay: "145ms", drift: "2px", rotation: "-6deg", size: 8 },
-      ].map((heart, index) => (
-        <FaHeart
-          key={`${product._id}-burst-${index}`}
+  {heartBurstProducts.includes(String(product._id)) &&
+    heartBurstOrigins[String(product._id)] &&
+    createPortal(
+      <>
+        <style>{`
+          @keyframes konanBlueHeartReachUpperCard {
+            0% {
+              opacity: 0;
+              transform: translate3d(-50%, 8px, 0) scale(.35) rotate(-18deg);
+            }
+            10% { opacity: 1; }
+            72% { opacity: 1; }
+            100% {
+              opacity: 0;
+              transform: translate3d(calc(-50% + var(--heart-drift)), -190px, 0)
+                scale(1.25) rotate(var(--heart-rotation));
+            }
+          }
+        `}</style>
+        <div
           aria-hidden="true"
           style={{
-            position: "absolute",
-            left: heart.left,
-            top: "50%",
-            fontSize: `${heart.size}px`,
-            color: "#1683ff",
-            opacity: 0,
+            position: "fixed",
+            left: `${heartBurstOrigins[String(product._id)].x}px`,
+            top: `${heartBurstOrigins[String(product._id)].y}px`,
+            width: 1,
+            height: 1,
+            overflow: "visible",
             pointerEvents: "none",
-            zIndex: 3,
-            filter: "drop-shadow(0 1px 3px rgba(0,91,220,.35))",
-            animation: `konanBlueHeartFloat 1200ms ${heart.delay} cubic-bezier(.18,.72,.3,1) forwards`,
-            "--heart-drift": heart.drift,
-            "--heart-rotation": heart.rotation,
+            zIndex: 2147483647,
+            isolation: "isolate",
           }}
-        />
-      ))}
-    </>
-  )}
+        >
+          {[
+            { offset: -24, delay: "0ms", drift: "-24px", rotation: "-28deg", size: 15 },
+            { offset: -12, delay: "65ms", drift: "15px", rotation: "20deg", size: 18 },
+            { offset: 2, delay: "25ms", drift: "-10px", rotation: "-15deg", size: 13 },
+            { offset: 17, delay: "105ms", drift: "28px", rotation: "30deg", size: 16 },
+            { offset: 30, delay: "145ms", drift: "5px", rotation: "-8deg", size: 12 },
+            { offset: -2, delay: "185ms", drift: "-32px", rotation: "14deg", size: 11 },
+          ].map((heart, index) => (
+            <span
+              key={`${product._id}-burst-${index}`}
+              style={{
+                position: "absolute",
+                display: "block",
+                left: `${heart.offset}px`,
+                top: 0,
+                width: `${heart.size + 4}px`,
+                height: `${heart.size + 4}px`,
+                color: "#0878f9",
+                fontFamily: "Arial, sans-serif",
+                fontSize: `${heart.size}px`,
+                fontWeight: 900,
+                lineHeight: 1,
+                textAlign: "center",
+                opacity: 0,
+                visibility: "visible",
+                pointerEvents: "none",
+                textShadow: "0 2px 7px rgba(0,91,220,.45)",
+                willChange: "transform, opacity",
+                animation: `konanBlueHeartReachUpperCard 1550ms ${heart.delay} cubic-bezier(.18,.72,.3,1) both`,
+                "--heart-drift": heart.drift,
+                "--heart-rotation": heart.rotation,
+              }}
+            >
+              ♥
+            </span>
+          ))}
+        </div>
+      </>,
+      document.body
+    )}
 
 </button>
 
