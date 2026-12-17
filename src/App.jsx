@@ -6426,12 +6426,36 @@ boxShadow:
         display: inline-block;
         transform-origin: center;
         animation: konanReviewStarRotate 5s linear infinite;
-        background: linear-gradient(145deg,#fff4b0 5%,#facc15 42%,#d97706 82%);
+        background: linear-gradient(145deg,#fff9c4 3%,#facc15 38%,#f59e0b 68%,#b45309 100%);
         -webkit-background-clip: text;
         background-clip: text;
         color: transparent;
-        -webkit-text-stroke: .35px #b77908;
-        filter: drop-shadow(0 3px 3px rgba(180,120,0,.28));
+        -webkit-text-stroke: .7px #b77908;
+        filter: drop-shadow(0 5px 7px rgba(180,120,0,.32));
+      }
+      .konan-review-benefit {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        padding: 11px 12px;
+        border: 1px solid #e5edf8;
+        border-radius: 13px;
+        background: #f8fbff;
+        color: #334155;
+        text-align: left;
+        font-size: 12px;
+        line-height: 1.5;
+      }
+      .konan-review-benefit-icon {
+        display: grid;
+        place-items: center;
+        width: 30px;
+        height: 30px;
+        flex: 0 0 30px;
+        border-radius: 10px;
+        background: #e8f1ff;
+        color: #2563eb;
+        font-size: 15px;
       }
       @media (prefers-reduced-motion: reduce) {
         .konan-review-backdrop, .konan-review-card { animation: none !important; }
@@ -6469,7 +6493,7 @@ boxShadow:
         <div style={{ textAlign: "center", padding: "4px 28px 18px" }}>
           <div style={{ display: "flex", justifyContent: "center", marginBottom: 7 }}>
             <span className="konan-review-rotating-star" aria-hidden="true"
-              style={{ fontSize: 34, lineHeight: 1 }}>★</span>
+              style={{ fontSize: 76, lineHeight: 1, margin: "2px 0 8px" }}>★</span>
           </div>
           <div style={{ color: "#2563eb", fontSize: 11, fontWeight: 850,
             letterSpacing: 1.15, textTransform: "uppercase", marginBottom: 8 }}>
@@ -6477,13 +6501,32 @@ boxShadow:
           </div>
           <h2 id="konan-review-title" style={{ margin: 0, color: "#172033",
             fontSize: "clamp(21px, 5vw, 27px)", lineHeight: 1.2, fontWeight: 900 }}>
-            La confiance de nos clients, en témoignages
+            Votre avis nous aide à faire mieux !
           </h2>
-          <p style={{ margin: "9px 0 0", color: "#64748b", fontSize: 13, lineHeight: 1.6 }}>
-            Voici deux expériences partagées par des clients ayant un compte identifié sur KONAN SHOPPING.
+          <p style={{ margin: "9px 0 0", color: "#64748b", fontSize: 13, lineHeight: 1.65 }}>
+            Chez KONAN SHOPPING, chaque opinion compte. Vos retours nous aident à améliorer la qualité de nos produits et permettent aux autres clients de faire des choix plus éclairés.
           </p>
         </div>
 
+        <div style={{ display: "grid", gap: 8, marginBottom: 17 }}>
+          <div className="konan-review-benefit">
+            <span className="konan-review-benefit-icon" aria-hidden="true">✦</span>
+            <span><strong style={{ color: "#172033" }}>Vous nous faites progresser.</strong><br />Vos remarques, suggestions et évaluations nous aident à améliorer nos produits et nos services.</span>
+          </div>
+          <div className="konan-review-benefit">
+            <span className="konan-review-benefit-icon" aria-hidden="true">♥</span>
+            <span><strong style={{ color: "#172033" }}>Vous guidez les autres clients.</strong><br />Votre expérience aide chacun à mieux connaître les produits avant de faire son choix.</span>
+          </div>
+          <div className="konan-review-benefit">
+            <span className="konan-review-benefit-icon" aria-hidden="true">✎</span>
+            <span><strong style={{ color: "#172033" }}>Tous les avis sont utiles.</strong><br />Que vous ayez acheté le produit ou non, vous pouvez partager votre expérience, vos impressions ou vos questions.</span>
+          </div>
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "0 0 10px", color: "#172033" }}>
+          <span style={{ color: "#2563eb", fontSize: 17 }} aria-hidden="true">✓</span>
+          <strong style={{ fontSize: 13 }}>Des avis de clients aux comptes identifiés</strong>
+        </div>
         <div style={{ display: "grid", gap: 12 }}>
           {reviewPromptReviews.map((review, index) => (
             <article key={`${review._id || review.createdAt || "review"}-${index}`}
@@ -6535,7 +6578,7 @@ boxShadow:
           cursor: "pointer", color: "#fff", fontSize: 14, fontWeight: 800,
           background: "linear-gradient(110deg,#2563eb 0%,#4f46e5 100%)"
         }}>
-          Continuer ma visite
+          Merci, je continue ma visite
         </button>
       </section>
     </div>
