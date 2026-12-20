@@ -49,6 +49,88 @@ const api = axios.create({
 });
 
 // ======================================================
+// 🔐 RATTACHEMENT DES COMMANDES INVITÉES APRÈS CONNEXION
+// Le serveur identifie toujours le client via le cookie HttpOnly.
+// Aucun userId n'est envoyé dans la requête de réclamation.
+// ======================================================
+const getStableGuestId = () => {
+  try {
+    let guestId = localStorage.getItem("guestId");
+    if (typeof guestId === "string" && /^guest_[a-zA-Z0-9_-]{8,120}$/.test(guestId)) {
+      return guestId;
+    }
+    guestId = `guest_${
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `${Date.now()}_${Math.random().toString(36).slice(2, 14)}`
+    }`;
+    localStorage.setItem("guestId", guestId);
+    return guestId;
+  } catch {
+    return null;
+  }
+};
+
+const claimGuestOrdersAfterLogin = async (expectedUserId) => {
+  const guestId = getStableGuestId();
+  if (!guestId || !expectedUserId) return { claimed: 0, remaining: 0 };
+
+  const storageKey = `konan_guest_order_claims_${guestId}`;
+  let claims;
+  try {
+    const stored = sessionStorage.getItem(storageKey);
+    claims = stored ? JSON.parse(stored) : [];
+  } catch {
+    return { claimed: 0, remaining: 0 };
+  }
+
+  if (!Array.isArray(claims) || claims.length === 0) {
+    return { claimed: 0, remaining: 0 };
+  }
+
+  // Confirme le cookie HttpOnly et l'identité de la session avant toute réclamation.
+  const sessionResponse = await api.get("/auth/session", {
+    headers: { "Cache-Control": "no-cache" },
+  });
+  const session = sessionResponse?.data;
+  const authenticatedUserId = String(session?.user?._id || "").trim();
+  if (
+    session?.authenticated !== true ||
+    session?.type !== "user" ||
+    !authenticatedUserId ||
+    authenticatedUserId !== String(expectedUserId)
+  ) {
+    throw new Error("Session utilisateur non confirmée.");
+  }
+
+  let claimed = 0;
+  const remaining = [];
+  for (const entry of claims.slice(-30)) {
+    const claimToken = typeof entry?.claimToken === "string" ? entry.claimToken.trim() : "";
+    if (!/^[a-f0-9]{64}$/i.test(claimToken)) continue;
+    try {
+      const response = await api.post("/orders/claim", { claimToken });
+      if (response?.status >= 200 && response?.status < 300 && response?.data?.success !== false) {
+        claimed += 1;
+      } else {
+        remaining.push(entry);
+      }
+    } catch (error) {
+      remaining.push(entry);
+      console.warn("Rattachement d'une commande invitée impossible :", error?.response?.status || error?.code || "ERREUR");
+    }
+  }
+
+  try {
+    if (remaining.length) sessionStorage.setItem(storageKey, JSON.stringify(remaining));
+    else sessionStorage.removeItem(storageKey);
+  } catch (error) {
+    console.warn("Impossible de mettre à jour les preuves de commandes invitées :", error);
+  }
+  return { claimed, remaining: remaining.length };
+};
+
+// ======================================================
 // 🔔 NOTIFICATIONS INTÉGRÉES — sans dépendance Toastify
 // ======================================================
 
@@ -140,6 +222,21 @@ function UserLogin() {
       // CLIENT
       else {
         localStorage.setItem("user", JSON.stringify(user));
+
+        // Tentative de rattachement après confirmation de la session HttpOnly.
+        // Un échec ne bloque jamais la connexion : les preuves restent en sessionStorage.
+        try {
+          const claimResult = await claimGuestOrdersAfterLogin(user._id);
+          if (claimResult.claimed > 0) {
+            notifySuccess(
+              claimResult.claimed === 1
+                ? "Bienvenue ! Votre commande invitée a été ajoutée à votre compte."
+                : `Bienvenue ! ${claimResult.claimed} commandes invitées ont été ajoutées à votre compte.`
+            );
+          }
+        } catch (claimError) {
+          console.warn("Rattachement des commandes invitées reporté :", claimError?.response?.status || claimError?.code || "ERREUR");
+        }
 
         setTimeout(() => {
           window.location.href = "/account";
@@ -3149,6 +3246,111 @@ function UserLogin() {
             animation-iteration-count: 1 !important;
             transition-duration: .01ms !important;
           }
+        }
+
+
+        /* ======================================================
+           PATCH FINAL VIEWPORT — MOBILE / SAFARI iOS
+           Empêche le débordement horizontal responsable du décalage
+           et garde la page sur toute la largeur utile du téléphone.
+           ====================================================== */
+        html:has(.ks-login-page),
+        body:has(.ks-login-page),
+        #root:has(.ks-login-page) {
+          width: 100%;
+          max-width: 100%;
+          min-width: 0;
+          margin: 0;
+          overflow-x: clip !important;
+        }
+        .ks-login-page {
+          position: relative !important;
+          isolation: isolate;
+          display: flex !important;
+          box-sizing: border-box !important;
+          width: 100% !important;
+          max-width: 100% !important;
+          min-width: 0 !important;
+          min-height: 100vh !important;
+          min-height: 100svh !important;
+          min-height: 100dvh !important;
+          margin-inline: 0 !important;
+          overflow-x: clip !important;
+          overscroll-behavior-x: none;
+        }
+        .ks-login-page *,
+        .ks-login-page *::before,
+        .ks-login-page *::after {
+          box-sizing: border-box !important;
+          min-width: 0;
+        }
+        .ks-login-page img,
+        .ks-login-page svg,
+        .ks-login-page video,
+        .ks-login-page canvas {
+          max-width: 100%;
+        }
+        .ks-intro,
+        .ks-notification {
+          max-width: 100vw;
+        }
+        @media (max-width: 700px) {
+          .ks-login-page {
+            display: flex !important;
+            align-items: stretch !important;
+            justify-content: center !important;
+            width: 100% !important;
+            max-width: 100% !important;
+            min-height: 100vh !important;
+            min-height: 100svh !important;
+            min-height: 100dvh !important;
+            padding-top: env(safe-area-inset-top) !important;
+            padding-right: env(safe-area-inset-right) !important;
+            padding-bottom: env(safe-area-inset-bottom) !important;
+            padding-left: env(safe-area-inset-left) !important;
+            overflow-x: clip !important;
+            overflow-y: auto !important;
+            -webkit-overflow-scrolling: touch;
+          }
+          .ks-login-page > .ks-login-shell,
+          .ks-login-page .ks-login-layout,
+          .ks-login-page .ks-login-form-panel {
+            width: 100% !important;
+            max-width: 100% !important;
+            min-width: 0 !important;
+            margin-left: 0 !important;
+            margin-right: 0 !important;
+          }
+          .ks-login-page > .ks-login-shell {
+            flex: 1 0 auto !important;
+          }
+          .ks-login-page .ks-login-layout {
+            min-height: 100vh !important;
+            min-height: 100svh !important;
+            min-height: 100dvh !important;
+          }
+          .ks-login-page .ks-login-form-panel {
+            padding-left: clamp(16px, 5vw, 24px) !important;
+            padding-right: clamp(16px, 5vw, 24px) !important;
+          }
+          .ks-login-page .ks-login-input,
+          .ks-login-page .ks-login-input input,
+          .ks-login-page .ks-login-submit,
+          .ks-login-page .ks-login-create,
+          .ks-login-page .ks-login-home {
+            width: 100%;
+            max-width: 100%;
+          }
+          .ks-login-page .ks-intro {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            max-width: 100%;
+            overflow: hidden;
+          }
+        }
+        @supports not (overflow: clip) {
+          .ks-login-page { overflow-x: hidden !important; }
         }
 
       `}</style>

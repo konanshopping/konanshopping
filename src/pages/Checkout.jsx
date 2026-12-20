@@ -109,6 +109,23 @@ const getStableGuestId = () => {
 const getClientStorageId = (user = readStoredUser(), guestId = getStableGuestId()) =>
   user?._id || guestId;
 
+// Conserve les preuves de rattachement des commandes invitées dans la session
+// courante. La preuve reste privée au navigateur et n'est jamais placée dans l'URL.
+const saveGuestOrderClaim = ({ orderId, claimToken, paymentRef = null }) => {
+  if (!orderId || typeof claimToken !== "string" || !/^[a-f0-9]{64}$/i.test(claimToken)) return false;
+  try {
+    const key = `konan_guest_order_claims_${getStableGuestId()}`;
+    const current = safeParse(window.sessionStorage.getItem(key), []);
+    const claims = Array.isArray(current) ? current.filter((entry) => entry && entry.orderId !== String(orderId)) : [];
+    claims.push({ orderId: String(orderId), claimToken, ...(paymentRef ? { paymentRef: String(paymentRef) } : {}), savedAt: new Date().toISOString() });
+    window.sessionStorage.setItem(key, JSON.stringify(claims.slice(-30)));
+    return true;
+  } catch (error) {
+    console.warn("Impossible de conserver la preuve de rattachement de la commande.", error);
+    return false;
+  }
+};
+
 const normalizeCart = (value) => {
   const byId = new Map();
   for (const item of Array.isArray(value) ? value : []) {
@@ -146,6 +163,29 @@ const mergeCarts = (...carts) => {
     });
   });
   return [...merged.values()];
+};
+
+// Nettoyage des champs texte sans modifier les informations légitimes du client.
+const normalizeCustomerText = (value, maxLength = 300) =>
+  String(value ?? "")
+    .replace(/[\u0000-\u001F\u007F]/g, "")
+    .replace(/\s+/g, " ")
+    .trimStart()
+    .slice(0, maxLength);
+
+const handleCustomerPaste = (event, setter, maxLength = 300, lowerCase = false) => {
+  const target = event.currentTarget;
+  const pasted = event.clipboardData?.getData("text");
+  if (typeof pasted !== "string") return;
+  event.preventDefault();
+  const start = target.selectionStart ?? target.value.length;
+  const end = target.selectionEnd ?? target.value.length;
+  let next = normalizeCustomerText(
+    `${target.value.slice(0, start)}${pasted}${target.value.slice(end)}`,
+    maxLength
+  );
+  if (lowerCase) next = next.toLowerCase();
+  setter(next);
 };
 
 axios.defaults.withCredentials = true;
@@ -375,11 +415,232 @@ const [location, setLocation] = useState(null);
     return () => window.clearTimeout(timer);
   }, [notification]);
 
-  const [success,
+  // Le reçu est conservé dans la session du navigateur pour survivre à un
+  // remontage du composant ou à un rechargement accidentel de Checkout.
+  // Il est isolé par client et supprimé lorsque le client choisit Continuer.
+  const receiptStorageKey = `konan_checkout_receipt_${clientId}`;
+  const readSessionReceipt = () => {
+    try {
+      const rawReceipt = window.sessionStorage.getItem(receiptStorageKey);
+      if (!rawReceipt) return null;
+      const parsedReceipt = JSON.parse(rawReceipt);
+      if (!parsedReceipt || !Array.isArray(parsedReceipt.items)) return null;
+      return parsedReceipt;
+    } catch (error) {
+      console.warn("Impossible de restaurer le reçu de commande :", error);
+      return null;
+    }
+  };
+  const [receipt, setReceipt] = useState(() => readSessionReceipt());
+  const [showReceipt, setShowReceipt] = useState(false);
+  const [success, setSuccess] = useState(false);
+  // Écran intermédiaire affiché après la réponse du serveur (acceptation/rejet).
+  const [orderVerification, setOrderVerification] = useState(null);
+  const [showOrderVerification, setShowOrderVerification] = useState(false);
 
-    setSuccess] =
+  // Retour Monetbil : la référence URL n'est jamais considérée comme une preuve.
+  // Seul le statut renvoyé par le backend, protégé par le jeton de session, fait foi.
+  const paymentReturnStarted = useRef(false);
+  const [paymentReturnState, setPaymentReturnState] = useState(null);
 
-    useState(false);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("payment_return") !== "1") return;
+
+    const paymentRef = String(params.get("payment_ref") || "").trim();
+    if (!/^KS-[0-9]{10,}-[a-f0-9]{24,64}$/i.test(paymentRef)) {
+      setPaymentReturnState({ type: "error", message: "Référence de paiement invalide. Contacte notre service client avant de recommencer." });
+      return;
+    }
+
+    if (paymentReturnStarted.current) return;
+    paymentReturnStarted.current = true;
+
+    let cancelled = false;
+    const storageKey = `konan_payment_${paymentRef}`;
+
+    const verifyPayment = async () => {
+      let stored = null;
+      try { stored = JSON.parse(window.sessionStorage.getItem(storageKey) || "null"); } catch { stored = null; }
+      const accessToken = typeof stored?.accessToken === "string" ? stored.accessToken : "";
+
+      if (!accessToken || !/^[a-f0-9]{64}$/i.test(accessToken)) {
+        setPaymentReturnState({ type: "error", message: "La session sécurisée de paiement est introuvable sur cet appareil. Contacte le service client avec ta référence de paiement." });
+        return;
+      }
+
+      setPaymentReturnState({ type: "pending", message: "Nous vérifions la confirmation de Monetbil. Ne ferme pas cette page." });
+      // Retirer les paramètres de retour de l'historique ; le jeton reste uniquement en sessionStorage.
+      try { window.history.replaceState({}, document.title, window.location.pathname); } catch { /* navigation non critique */ }
+
+      for (let attempt = 0; attempt < 24 && !cancelled; attempt += 1) {
+        try {
+          const statusResponse = await axios.get(
+            `https://konanshopping.com/api/payment/status/${encodeURIComponent(paymentRef)}`,
+            { withCredentials: true, headers: { "x-payment-access-token": accessToken }, timeout: 12000 }
+          );
+          const statusData = statusResponse?.data || {};
+          const paymentStatus = String(statusData.paymentStatus || "").toLowerCase();
+
+          if (paymentStatus === "paid" && statusData.orderId) {
+            const receiptResponse = await axios.get(
+              `https://konanshopping.com/api/payment/receipt/${encodeURIComponent(paymentRef)}`,
+              { withCredentials: true, headers: { "x-payment-access-token": accessToken }, timeout: 12000 }
+            );
+            const order = receiptResponse?.data?.order;
+            if (!order || order.paymentStatus !== "paid" || String(order._id) !== String(statusData.orderId)) {
+              throw new Error("Reçu de paiement non confirmé");
+            }
+
+            // Pour un visiteur, le jeton d'accès Monetbil sert aussi de preuve
+            // de rattachement à usage unique : le backend en stocke uniquement le hash.
+            if (!user?._id) {
+              saveGuestOrderClaim({ orderId: order._id, claimToken: accessToken, paymentRef });
+            }
+
+            const receiptSnapshot = {
+              orderId: order._id, orderNumber: order.orderNumber, createdAt: order.createdAt || new Date().toISOString(),
+              customerName: order.customerName || "", phone: order.phone || "", email: order.email || "",
+              address: order.address || "", city: order.city || "", district: order.district || "",
+              paymentMethod: order.paymentMethod || "Paiement mobile", paymentStatus: "paid",
+              items: Array.isArray(order.items) ? order.items.map((item) => ({
+                name: item.name || "Article", quantity: Number(item.quantity) || 1, price: Number(item.price) || 0,
+              })) : [],
+              subtotal: Number(order.subtotal) || 0, discount: Number(order.discount) || 0,
+              shipping: Number(order.shipping) || 0, total: Number(order.total) || 0,
+              status: "Paiement confirmé — commande enregistrée",
+            };
+
+            try {
+              window.sessionStorage.setItem(receiptStorageKey, JSON.stringify(receiptSnapshot));
+              window.sessionStorage.setItem(`konan_paid_payment_${paymentRef}`, JSON.stringify({ paymentRef, accessToken }));
+            } catch (storageError) {
+              console.warn("Impossible de conserver la session du reçu.", storageError);
+            }
+
+            // Vider le panier uniquement après preuve backend de paiement et reçu payé.
+            if (user?._id) {
+              await axios.post("https://konanshopping.com/api/cart-sync", { items: [] }, { withCredentials: true }).catch((error) => {
+                console.warn("Panier serveur non vidé après paiement confirmé.", error);
+              });
+            }
+            ["cart", `cart_${clientId}`, `checkoutCart_${clientId}`, `checkoutProduct_${clientId}`].forEach((key) => localStorage.removeItem(key));
+            localStorage.setItem("cartCount", "0");
+            window.dispatchEvent(new Event("cartUpdated"));
+            if (cancelled) return;
+            setCart([]);
+            setReceipt(receiptSnapshot);
+            setSuccess(true);
+            setPaymentReturnState({ type: "success", message: "Paiement confirmé. Ta commande a bien été enregistrée." });
+            navigate("/success", { replace: true, state: { paymentRef } });
+            return;
+          }
+
+          if (["failed", "cancelled", "expired"].includes(paymentStatus)) {
+            if (!cancelled) setPaymentReturnState({ type: "error", message: paymentStatus === "cancelled" ? "Le paiement a été annulé. Ton panier est conservé." : paymentStatus === "expired" ? "Cette tentative de paiement a expiré. Ton panier est conservé." : "Le paiement n'a pas été confirmé. Ton panier est conservé." });
+            return;
+          }
+        } catch (error) {
+          // Une erreur réseau n'est pas une preuve d'échec : continuer les vérifications.
+          if (attempt === 23 && !cancelled) {
+            setPaymentReturnState({ type: "pending", message: "La confirmation prend plus de temps que prévu. Ton paiement n'est pas déclaré échoué ; actualise cette page dans quelques instants ou contacte le service client." });
+          }
+        }
+
+        if (attempt < 23 && !cancelled) await new Promise((resolve) => window.setTimeout(resolve, 5000));
+      }
+    };
+
+    verifyPayment();
+    return () => {
+      cancelled = true;
+      paymentReturnStarted.current = false;
+    };
+  }, [clientId, navigate, receiptStorageKey, user?._id]);
+
+  // Génère un vrai fichier PDF côté navigateur, sans dépendance externe
+  // et sans ouvrir la boîte de dialogue d'impression.
+  const downloadReceiptPdf = () => {
+    if (!receipt) return;
+
+    const money = (value) => `${Number(value || 0).toLocaleString("fr-FR")} FCFA`;
+    const clean = (value) => String(value ?? "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^\x20-\x7E]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    const lines = [
+      "KONAN SHOPPING CAMEROUN",
+      "RECU DE COMMANDE",
+      "",
+      `Date : ${new Date(receipt.createdAt).toLocaleString("fr-FR")}`,
+      `Numero de commande : ${receipt.orderNumber || "En cours d'attribution"}`,
+      `Statut : ${receipt.status}`,
+      "",
+      "INFORMATIONS CLIENT",
+      `Client : ${receipt.customerName}`,
+      `Telephone : ${receipt.phone}`,
+      `Email : ${receipt.email || "Non renseigne"}`,
+      `Livraison : ${receipt.address}, ${receipt.district}, ${receipt.city}`,
+      `Paiement : ${receipt.paymentMethod}`,
+      "",
+      "DETAIL DES ARTICLES",
+      ...receipt.items.map((item) => `${item.name} | Qte: ${item.quantity} | ${money(item.price * item.quantity)}`),
+      "",
+      `Sous-total : ${money(receipt.subtotal)}`,
+      `Reduction : - ${money(receipt.discount)}`,
+      `Livraison : ${money(receipt.shipping)}`,
+      `TOTAL : ${money(receipt.total)}`,
+      "",
+      "Merci pour votre confiance !",
+      "Ce document confirme l'enregistrement de la commande.",
+      "Il ne constitue pas une preuve de paiement."
+    ].map(clean);
+
+    const escapePdf = (value) => value.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+    let y = 790;
+    const commands = ["BT", "/F1 10 Tf", "50 790 Td"];
+    lines.forEach((line, index) => {
+      if (index === 0) commands.push("/F1 16 Tf");
+      else if (index === 1) commands.push("/F1 13 Tf");
+      else if ([7, 15].includes(index)) commands.push("/F1 11 Tf");
+      else commands.push("/F1 9 Tf");
+      if (index > 0) commands.push("0 -18 Td");
+      commands.push(`(${escapePdf(line)}) Tj`);
+    });
+    commands.push("ET");
+    const stream = commands.join("\n");
+    const objects = [
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+      `<< /Length ${new TextEncoder().encode(stream).length} >>\nstream\n${stream}\nendstream`
+    ];
+    let pdf = "%PDF-1.4\n";
+    const offsets = [0];
+    objects.forEach((object, index) => {
+      offsets.push(new TextEncoder().encode(pdf).length);
+      pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
+    });
+    const xrefOffset = new TextEncoder().encode(pdf).length;
+    pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+    offsets.slice(1).forEach((offset) => { pdf += `${String(offset).padStart(10, "0")} 00000 n \n`; });
+    pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
+
+    const blob = new Blob([pdf], { type: "application/pdf" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const safeOrderNumber = clean(receipt.orderNumber || `commande-${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, "-");
+    link.href = url;
+    link.download = `Konan-Shopping-Recu-${safeOrderNumber}.pdf`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  };
+
 
   const [paymentMethod,
 
@@ -866,13 +1127,19 @@ window.dispatchEvent(new Event("cartUpdated"));
 
       !city ||
 
+      !cityConfirmed ||
+
       !district ||
 
-      cart.length === 0
+      cart.length === 0 ||
+
+      !Number.isFinite(finalTotal) ||
+
+      finalTotal <= 0
 
     ) {
 
-      notify("warning", "Veuillez remplir toutes les informations obligatoires.");
+      notify("warning", "Complète les informations obligatoires et confirme ta ville avant de continuer.");
 
       return;
 
@@ -909,60 +1176,71 @@ if (
   const phoneNumber = phone.replace("+", "");
 
   const res = await axios.post(
-
-  "https://konanshopping.com/api/payment/create",
-
-  {
-
-    amount: finalTotal,
-
-    phone: phoneNumber,
-
-    name: customerName,
-
-    email,
-
-    address,
-
-    city,
-
-    district,
-
-    paymentMethod,
-
-    shipping,
-
-    total: finalTotal,
-
-    items: cart,
-
-
-      couponCode: coupon || null
-
-  }
-
-, {
-        withCredentials: true,
-        headers: orderHeaders,
-      }
-
+    "https://konanshopping.com/api/payment/create",
+    {
+      amount: finalTotal,
+      phone: phoneNumber,
+      name: customerName,
+      email,
+      address,
+      city,
+      district,
+      paymentMethod,
+      shipping,
+      total: finalTotal,
+      items: cart,
+      couponCode: coupon || null,
+      // Position facultative ; elle sera validée côté serveur.
+      lat: location?.lat,
+      lng: location?.lng,
+    },
+    {
+      withCredentials: true,
+      headers: orderHeaders,
+    }
   );
 
-  if (res.data.payment_url) {
-
-    window.location.href =
-
-      res.data.payment_url;
-
+  // Ne jamais créer une commande à la livraison si l'initialisation
+  // du paiement mobile ne renvoie pas de lien : cela éviterait un doublon.
+  const paymentUrl = res?.data?.payment_url;
+  const paymentRef = String(res?.data?.payment_ref || "").trim();
+  const paymentAccessToken = String(res?.data?.payment_access_token || "").trim();
+  if (typeof paymentUrl !== "string" || !paymentUrl.trim() || !paymentRef || !/^[a-f0-9]{64}$/i.test(paymentAccessToken)) {
+    notify(
+      "error",
+      "Le paiement sécurisé n’a pas pu être initialisé correctement. Aucune commande à la livraison n’a été créée. Réessaie dans quelques instants."
+    );
     return;
-
   }
 
+  // Le jeton d'accès n'est jamais placé dans l'URL ni dans localStorage.
+  try {
+    window.sessionStorage.setItem(`konan_payment_${paymentRef}`, JSON.stringify({ accessToken: paymentAccessToken }));
+  } catch {
+    notify("error", "Impossible de sécuriser cette session de paiement. Autorise le stockage de session puis réessaie.");
+    return;
+  }
+
+  let parsedPaymentUrl;
+  try {
+    parsedPaymentUrl = new URL(paymentUrl);
+  } catch {
+    notify("error", "Le lien de paiement reçu est invalide. Réessaie.");
+    return;
+  }
+
+  if (parsedPaymentUrl.protocol !== "https:") {
+    notify("error", "Le lien de paiement n’est pas sécurisé. Réessaie.");
+    return;
+  }
+
+  window.location.assign(parsedPaymentUrl.href);
+  return;
 }
 
       // SAVE ORDER
 
-await axios.post(
+const orderResponse = await axios.post(
 
   "https://konanshopping.com/api/orders",
 
@@ -1005,6 +1283,77 @@ await axios.post(
       }
 
 );
+
+      // Un refus explicite du backend ne doit jamais être présenté comme une commande acceptée.
+      const serverResult = orderResponse?.data || {};
+      if (serverResult.success === false || serverResult.accepted === false || serverResult.status === "rejected") {
+        const rejection = new Error(serverResult.message || serverResult.error || "Le serveur a refusé la commande.");
+        rejection.serverRejected = true;
+        rejection.serverMessage = serverResult.message || serverResult.error;
+        throw rejection;
+      }
+
+      // Le reçu n'est préparé qu'après la réponse positive du backend.
+      const savedOrder = serverResult.order || serverResult;
+      const savedOrderId = savedOrder._id || savedOrder.order?._id;
+      if (!user?._id && savedOrderId && savedOrder.claimToken) {
+        saveGuestOrderClaim({ orderId: savedOrderId, claimToken: savedOrder.claimToken });
+      }
+      const confirmedAt = savedOrder.createdAt || savedOrder.created_at || new Date().toISOString();
+      const receiptSnapshot = {
+        orderNumber: savedOrder.orderNumber || savedOrder.order?.orderNumber || savedOrder._id || savedOrder.order?._id || null,
+        orderId: savedOrder._id || savedOrder.order?._id || null,
+        createdAt: confirmedAt,
+        customerName, phone, email, address, city, district, paymentMethod,
+        items: cart.map((item) => ({
+          name: item.name || item.title || "Article",
+          quantity: Number(item.quantity) || 1,
+          price: Number(item.price) || 0,
+          image: item.image || item.imageUrl || item.imageURL || item.thumbnail || item.productImage || item.images?.[0] || item.photo || null,
+        })),
+        subtotal: Number(total) || 0,
+        discount: Number(discount) || 0,
+        shipping: Number(shipping) || 0,
+        total: Number(finalTotal) || 0,
+        status: paymentMethod === "Paiement à la livraison"
+          ? "Commande enregistrée — paiement à la livraison"
+          : "Commande enregistrée — paiement en attente de confirmation",
+      };
+      // Sauvegarde uniquement après acceptation explicite du serveur.
+      // En cas d'indisponibilité du stockage, le reçu reste visible en mémoire.
+      try {
+        window.sessionStorage.setItem(receiptStorageKey, JSON.stringify(receiptSnapshot));
+      } catch (storageError) {
+        console.warn("Le reçu ne peut pas être conservé dans cette session :", storageError);
+      }
+      setReceipt(receiptSnapshot);
+      setSuccess(true);
+      setOrderVerification({
+        type: "accepted",
+        title: "Commande confirmée",
+        message: "Votre commande a bien été enregistrée.",
+      });
+      // Afficher réellement la confirmation après l'acceptation serveur.
+      setShowOrderVerification(true);
+      setShowConfetti(true);
+      // Le reçu est consultable uniquement sur /success après acceptation serveur.
+      setShowReceipt(false);
+
+      // Laisser la confirmation et les paillettes visibles avant de changer de page.
+      await new Promise((resolve) => window.setTimeout(resolve, 2800));
+      setShowOrderVerification(false);
+      setShowConfetti(false);
+      navigate("/success", { replace: true });
+
+      // Les coordonnées sont déjà sauvegardées dans le reçu (snapshot ci-dessus).
+      // Le formulaire est ainsi prêt pour une prochaine commande sans perdre le reçu.
+      setCustomerName("");
+      setPhone("");
+      setEmail("");
+      setAddress("");
+      setCity("");
+      setCityConfirmed(false);
+      setDistrict("");
 
       // EMAIL
       // L'envoi de l'e-mail est secondaire : une panne EmailJS ne doit
@@ -1052,17 +1401,7 @@ await axios.post(
         }
       }
 
-      // SUCCESS
-
-      setShowConfetti(true);
-
-      setSuccess(true);
-
-      setTimeout(() => {
-
-        setShowConfetti(false);
-
-      }, 10000);
+      // La confirmation est déjà affichée après la réponse positive du backend.
 
       localStorage.removeItem(
 
@@ -1092,17 +1431,31 @@ setCart([]);
 
 localStorage.removeItem(`checkoutCart_${clientId}`);
 
-      setTimeout(() => {
-
-  navigate("/success");
-
-}, 2500);
-
     }
 
    catch (err) {
 
-  notify("error", "Impossible de finaliser la commande pour le moment. Vérifie tes informations puis réessaie.");
+      const explicitlyRejected = err?.serverRejected || (
+        !!err?.response && (
+          err.response.status >= 400 ||
+          err.response.data?.success === false ||
+          err.response.data?.accepted === false ||
+          err.response.data?.status === "rejected"
+        )
+      );
+      setOrderVerification({
+        type: explicitlyRejected ? "rejected" : "error",
+        title: explicitlyRejected ? "Commande non validée" : "Confirmation en attente",
+        message: explicitlyRejected
+          ? "Vérifiez les informations puis réessayez."
+          : "Votre commande n’est pas encore confirmée. Contactez notre service client avant de recommencer.",
+      });
+      setShowOrderVerification(true);
+      await new Promise((resolve) => window.setTimeout(resolve, 2200));
+      setShowOrderVerification(false);
+      notify("error", explicitlyRejected
+        ? "Commande non validée. Vérifiez vos informations."
+        : "Confirmation en attente. Contactez le service client.");
 
 }
 
@@ -1158,11 +1511,10 @@ return (
     {showConfetti && (
 
       <Confetti
-
         numberOfPieces={500}
-
         recycle={false}
-
+        style={{ position: "fixed", inset: 0, zIndex: 100002, pointerEvents: "none" }}
+        onConfettiComplete={() => setShowConfetti(false)}
       />
 
     )}
@@ -1183,6 +1535,11 @@ return (
         <span style={{ width: 9, height: 9, flex: "0 0 9px", borderRadius: "50%", background: notification.type === "error" ? "#dc2626" : notification.type === "warning" ? "#d97706" : "#2563eb" }} />
         <span style={{ flex: 1 }}>{notification.message}</span>
         <button type="button" onClick={() => setNotification(null)} aria-label="Fermer la notification" style={{ border: 0, background: "transparent", color: "#64748b", fontSize: 20, cursor: "pointer" }}>×</button>
+      </div>
+    )}
+    {paymentReturnState && (
+      <div role="status" aria-live="polite" style={{ position: "fixed", top: "max(76px, calc(env(safe-area-inset-top) + 76px))", left: "50%", transform: "translateX(-50%)", zIndex: 99998, width: "min(calc(100vw - 28px), 520px)", padding: "16px 18px", borderRadius: 16, background: "#fff", border: `1px solid ${paymentReturnState.type === "error" ? "#fecaca" : paymentReturnState.type === "success" ? "#bbf7d0" : "#bfdbfe"}`, boxShadow: "0 18px 50px rgba(15,23,42,.16)", color: "#172033", fontSize: 14, fontWeight: 650 }}>
+        {paymentReturnState.message}
       </div>
     )}
     <div
@@ -1834,15 +2191,11 @@ return (
 
     value={customerName}
 
-    onChange={(e) =>
-
-      setCustomerName(
-
-        e.target.value
-
-      )
-
-    }
+    maxLength={120}
+    autoComplete="name"
+    onChange={(e) => setCustomerName(normalizeCustomerText(e.target.value, 120))}
+    onPaste={(e) => handleCustomerPaste(e, setCustomerName, 120)}
+    onBlur={() => setCustomerName((value) => normalizeCustomerText(value, 120).trim())}
 
     style={{
 
@@ -1974,15 +2327,11 @@ return (
 
     value={email}
 
-    onChange={(e) =>
-
-      setEmail(
-
-        e.target.value
-
-      )
-
-    }
+    maxLength={254}
+    autoComplete="email"
+    onChange={(e) => setEmail(normalizeCustomerText(e.target.value, 254).toLowerCase())}
+    onPaste={(e) => handleCustomerPaste(e, setEmail, 254, true)}
+    onBlur={() => setEmail((value) => normalizeCustomerText(value, 254).trim().toLowerCase())}
 
     style={{
 
@@ -2048,15 +2397,11 @@ return (
 
     value={address}
 
-    onChange={(e) =>
-
-      setAddress(
-
-        e.target.value
-
-      )
-
-    }
+    maxLength={300}
+    autoComplete="street-address"
+    onChange={(e) => setAddress(normalizeCustomerText(e.target.value, 300))}
+    onPaste={(e) => handleCustomerPaste(e, setAddress, 300)}
+    onBlur={() => setAddress((value) => normalizeCustomerText(value, 300).trim())}
 
     style={{
 
@@ -2121,9 +2466,13 @@ return (
     list="konan-cameroon-cities"
     required
     value={city}
+    maxLength={100}
     onChange={(e) => {
-      setCity(e.target.value);
+      setCity(normalizeCustomerText(e.target.value, 100));
       setCityConfirmed(false);
+    }}
+    onPaste={(e) => {
+      handleCustomerPaste(e, (value) => { setCity(value); setCityConfirmed(false); }, 100);
     }}
     onBlur={() => setCityConfirmed(Boolean(city.trim()))}
     placeholder="Choisir ou saisir une ville"
@@ -2222,15 +2571,11 @@ return (
 
     value={district}
 
-    onChange={(e) =>
-
-      setDistrict(
-
-        e.target.value
-
-      )
-
-    }
+    maxLength={150}
+    autoComplete="address-level3"
+    onChange={(e) => setDistrict(normalizeCustomerText(e.target.value, 150))}
+    onPaste={(e) => handleCustomerPaste(e, setDistrict, 150)}
+    onBlur={() => setDistrict((value) => normalizeCustomerText(value, 150).trim())}
 
     style={{
 
@@ -2286,7 +2631,7 @@ return (
 
       position: "absolute",
 
-      top: "50%",
+      top: "28px",
 
       left: "15px",
 
@@ -2309,7 +2654,7 @@ return (
   />
 
   <select
-
+    aria-label="Mode de paiement"
     value={paymentMethod}
 
     onChange={(e) =>
@@ -2373,6 +2718,47 @@ return (
     </option>
 
   </select>
+
+  {/* Indicateur discret du moyen de paiement sélectionné */}
+  <div
+    key={paymentMethod}
+    aria-live="polite"
+    style={{
+      display: "flex",
+      alignItems: "center",
+      gap: 10,
+      width: "100%",
+      minWidth: 0,
+      boxSizing: "border-box",
+      marginTop: 8,
+      padding: "8px 10px",
+      borderRadius: 10,
+      border: "1px solid #edf0f4",
+      background: "#fff",
+      animation: "checkoutPaymentFade .2s ease both",
+    }}
+  >
+    {paymentMethod === "Orange Money" ? (
+      <div style={{ width: 36, height: 26, flex: "0 0 36px", borderRadius: 6, background: "#ff7900", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "#fff" }}>
+        <span style={{ fontSize: 10, lineHeight: 1, fontWeight: 900, letterSpacing: -.4 }}>orange</span>
+        <span style={{ fontSize: 6, lineHeight: 1.2, fontWeight: 800, letterSpacing: .6 }}>MONEY</span>
+      </div>
+    ) : paymentMethod === "MTN Mobile Money" ? (
+      <div style={{ width: 36, height: 26, flex: "0 0 36px", borderRadius: 6, background: "#ffcc00", display: "grid", placeItems: "center" }}>
+        <span style={{ color: "#171717", fontSize: 11, fontWeight: 950, letterSpacing: -.5 }}>MTN</span>
+      </div>
+    ) : (
+      <div style={{ width: 36, height: 26, flex: "0 0 36px", borderRadius: 6, background: "#eef4ff", color: "#2457a7", display: "grid", placeItems: "center" }}>
+        <FaTruck style={{ fontSize: 15 }} />
+      </div>
+    )}
+    <div style={{ minWidth: 0, flex: 1, color: "#475569", fontSize: 12, lineHeight: 1.35 }}>
+      <span style={{ fontWeight: 750, color: "#253247" }}>{paymentMethod}</span>
+      <span style={{ color: "#94a3b8" }}> · Moyen de paiement sélectionné</span>
+    </div>
+    <span aria-hidden="true" style={{ color: "#16a34a", fontSize: 14, fontWeight: 800 }}>✓</span>
+  </div>
+  <style>{`@keyframes checkoutPaymentFade { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }`}</style>
 
 </div>
 
@@ -3560,9 +3946,32 @@ return (
 
 </div>
 
+{/* RESULTAT DE LA VERIFICATION SERVEUR : visible pendant environ 3,5 secondes */}
+{showOrderVerification && orderVerification && (
+  <div
+    role="alertdialog"
+    aria-modal="true"
+    aria-live="assertive"
+    style={{ position: "fixed", inset: 0, zIndex: 100001, display: "grid", placeItems: "center", padding: "24px", background: "rgba(15,23,42,.78)", backdropFilter: "blur(7px)", boxSizing: "border-box" }}
+  >
+    <div style={{ width: "min(100%, 470px)", padding: mobile ? "28px 22px" : "36px", borderRadius: 24, background: "#fff", textAlign: "center", boxShadow: "0 24px 70px rgba(0,0,0,.24)", boxSizing: "border-box" }}>
+      <div style={{ width: 76, height: 76, margin: "0 auto 18px", borderRadius: "50%", display: "grid", placeItems: "center", background: orderVerification.type === "accepted" ? "#dcfce7" : orderVerification.type === "rejected" ? "#fee2e2" : "#fef3c7", color: orderVerification.type === "accepted" ? "#15803d" : orderVerification.type === "rejected" ? "#b91c1c" : "#b45309", fontSize: 42, fontWeight: 900 }}>
+        {orderVerification.type === "accepted" ? "✓" : orderVerification.type === "rejected" ? "×" : "!"}
+      </div>
+      <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: 1.5, color: "#64748b" }}>KONAN SHOPPING CAMEROUN</div>
+      <h2 style={{ margin: "12px 0 9px", color: "#172033", fontSize: mobile ? 23 : 27, fontWeight: 900 }}>{orderVerification.title}</h2>
+      <p style={{ margin: 0, color: "#64748b", fontSize: 14, lineHeight: 1.7 }}>{orderVerification.message}</p>
+      <div style={{ width: "100%", height: 5, marginTop: 24, borderRadius: 99, background: "#e2e8f0", overflow: "hidden" }}>
+        <div style={{ height: "100%", width: "100%", borderRadius: 99, background: orderVerification.type === "accepted" ? "#16a34a" : orderVerification.type === "rejected" ? "#dc2626" : "#d97706", animation: "checkoutVerificationProgress 3.5s linear forwards" }} />
+      </div>
+      <style>{`@keyframes checkoutVerificationProgress { from { transform: scaleX(1); transform-origin: left; } to { transform: scaleX(0); transform-origin: left; } }`}</style>
+    </div>
+  </div>
+)}
+
 {/* SUCCESS */}
 
-{success && (
+{success && !showReceipt && (
 
   <div
 

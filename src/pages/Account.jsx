@@ -1,58 +1,22 @@
 import {
 
-
-
   useState,
-
-
 
   useEffect,
 
-
-
   useRef
-
-
 
 } from "react";
 
-
-
-
-
-
-
 import {
-
-
 
   Link,
 
-
-
   useNavigate,
-
-
 
 } from "react-router-dom";
 
-
-
-
-
-
-
-
-
 import axios from "axios";
-
-
-
-
-
-
-
-
 
 /* =========================================================
 
@@ -64,13 +28,9 @@ const API_BASE_URL = "https://konanshopping.com/api";
 
 const API_TIMEOUT = 15000;
 
-
-
 const isValidObjectId = (value) =>
 
   typeof value === "string" && /^[a-f\d]{24}$/i.test(value);
-
-
 
 const safeParse = (value, fallback = null) => {
 
@@ -85,8 +45,6 @@ const safeParse = (value, fallback = null) => {
   }
 
 };
-
-
 
 const getStoredUser = () => {
   try {
@@ -207,171 +165,75 @@ const mergeGuestCartIntoAccount = (userId, guestId) => {
   }
 };
 
-
-
 import {
-
-
 
   FaHeart,
 
-
-
   FaBoxOpen,
-
-
 
   FaGift,
 
-
-
   FaComments,
-
-
 
   FaClock,
 
-
-
   FaTruck,
-
-
 
   FaCheckCircle,
 
-
-
   FaTimesCircle,
-
-
 
   FaMapMarkerAlt,
 
-
-
   FaCreditCard,
-
-
 
   FaRobot,
 
-
-
   FaBullseye,
-
-
 
   FaArrowRight,
 
-
-
  FaUserCircle
-
-
 
 } from "react-icons/fa";
 
-
-
-
-
-
-
 import {
-
-
 
   FaCamera,
 
-
-
   FaTrash,
-
-
 
   FaTimes,
 
-
-
 } from "react-icons/fa";
 
-
-
-
-
-
-
 import {
-
-
 
   FaSignOutAlt,
 
-
-
   FaExclamationTriangle,
 
-
-
 } from "react-icons/fa";
-
-
-
-
-
-
 
 import { FaEnvelope } from "react-icons/fa";
 
-
-
 import Conditions from "./Conditions";
-
-
 
 import PrivacyPolicy from "./PrivacyPolicy";
 
-
-
-
-
-
-
 import {
-
-
 
   FaShieldAlt,
 
-
-
   FaFileContract,
-
-
 
   FaLock,
 
-
-
   FaHeadset,
-
-
 
   FaWhatsapp
 
-
-
 } from "react-icons/fa";
-
-
-
-
-
-
-
-
-
-
 
 // Authentification par cookie HttpOnly
 axios.defaults.withCredentials = true;
@@ -400,9 +262,9 @@ api.interceptors.request.use((config) => {
 });
 
 const handleUnauthorized = (error) => {
-  if (error?.response?.status === 401) {
-    localStorage.removeItem("user");
-  }
+  // Un 401 sur une route métier ne suffit pas à conclure que la session
+  // est expirée (il peut s'agir d'un refus propre à cette ressource).
+  // Seule la vérification explicite de /auth/session décide de la déconnexion.
   return Promise.reject(error);
 };
 
@@ -410,7 +272,6 @@ api.interceptors.response.use(
   (response) => response,
   handleUnauthorized
 );
-
 
 // Réduit les photos avant l'envoi afin de respecter les limites JSON/MongoDB
 // tout en conservant une qualité suffisante pour une photo de profil.
@@ -482,12 +343,6 @@ const compressProfileImage = async (file) => {
 
 function Account() {
 
-
-
-
-
-
-
 const logout = async () => {
   try {
     // Le backend supprime les cookies HttpOnly : retirer seulement le localStorage
@@ -509,163 +364,59 @@ const logout = async () => {
   }
 };
 
-
-
-
-
-
-
   const navigate =
 
-
-
     useNavigate();
-
-
-
-
-
-
 
   const user = getStoredUser();
 
   const userId = user?._id ? String(user._id) : "";
 
-
-
-
-
-
-
   const [activeTab, setActiveTab] =
-
-
 
     useState("account");
 
-
-
-
-
-
-
 const [profileImage, setProfileImage] =
-
-
 
   useState("");
 
-
-
-
-
-
-
   const [showPhotoModal,
-
-
 
   setShowPhotoModal] =
 
-
-
   useState(false);
-
-
-
-
-
-
 
   const fileInputRef =
 
-
-
   useRef(null);
-
-
-
-
-
-
 
 const [showLogoutModal,
 
-
-
   setShowLogoutModal] =
-
-
 
   useState(false);
 
-
-
-
-
-
-
   const [unreadCount, setUnreadCount] =
 
-
-
   useState(0);
-
-
-
-
-
-
 
   const [pendingOrders, setPendingOrders] =
 
-
-
   useState(0);
-
-
-
-
-
-
 
 const [shippedOrders, setShippedOrders] =
 
-
-
   useState(0);
-
-
-
-
-
-
 
 const [deliveredOrders, setDeliveredOrders] =
 
-
-
   useState(0);
 
-
-
-
-
-
-
 const [cancelledOrders, setCancelledOrders] =
-
-
 
   useState(0);
 
 const [sessionVerified, setSessionVerified] = useState(false);
-
-
-
-
-
-
 
     useEffect(() => {
       let active = true;
@@ -697,8 +448,6 @@ const [sessionVerified, setSessionVerified] = useState(false);
           }
 
           // La session serveur et l'identité sont confirmées avant toute fusion.
-          // Le panier visiteur est alors ajouté au panier du compte, sans toucher
-          // aux cookies, tokens, ni aux mécanismes d'authentification.
           const guestId = getStableGuestId();
           if (guestId) {
             mergeGuestCartIntoAccount(String(sessionUser._id), guestId);
@@ -707,10 +456,25 @@ const [sessionVerified, setSessionVerified] = useState(false);
           if (active) setSessionVerified(true);
         } catch (error) {
           console.error("Vérification de session impossible :", error);
-          removeStoredUser();
-          if (active) window.location.replace("/login");
+          // Une erreur réseau ne doit pas effacer les informations locales.
+          // On ne redirige que si le serveur répond explicitement 401/403.
+          const status = error?.response?.status;
+          if (status === 401 || status === 403) {
+            removeStoredUser();
+            if (active) window.location.replace("/login");
+          } else if (active) {
+            console.warn("Session non vérifiée : problème réseau temporaire.");
+          }
         }
       };
+
+      if (!isValidObjectId(userId)) {
+        removeStoredUser();
+        window.location.replace("/login");
+        return () => {
+          active = false;
+        };
+      }
 
       verifySession();
 
@@ -719,828 +483,220 @@ const [sessionVerified, setSessionVerified] = useState(false);
       };
     }, [userId]);
 
+    // Charger les données du compte uniquement après confirmation du cookie
+    // HttpOnly. Cela évite qu'une requête lancée trop tôt provoque un faux
+    // état déconnecté avant que /auth/session ait terminé sa vérification.
     useEffect(() => {
-
-
-
-
-
-
-
-  const loadAvatar = async () => {
-    if (!isValidObjectId(userId)) return;
-
-    try {
-      const res = await api.get(`/users/${userId}`);
-      setProfileImage(
-        typeof res.data?.avatar === "string" ? res.data.avatar : ""
-      );
-    } catch (err) {
-      console.error("Erreur de chargement de l'avatar :", err);
-    }
-  };
-
-  loadAvatar();
-
-
-
-
-
-
-
-}, [userId]);
-
-
-
-
-
-
-
-useEffect(() => {
-
-
-
-
-
-
-
-  const loadMessages = async () => {
-
-
-
-
-
-
-
-    try {
-
-
-
-
-
-
-
-      const currentUser = getStoredUser();
-
-      const currentUserId = currentUser?._id ? String(currentUser._id) : "";
-
-
-
-
-
-
-
-      if (!currentUserId || !isValidObjectId(currentUserId)) {
-
-
-
-        setUnreadCount(0);
-
-
-
-        return;
-
-
-
-      }
-
-
-
-
-
-
-
-      const res =
-
-
-
-        await api.get(
-
-
-
-          "/messages",
-
-
-
-          {
-
-
-
-            params: {
-
-
-
-              userId:
-
-
-
-                currentUserId,
-
-
-
-            },
-
-
-
+      if (!sessionVerified || !isValidObjectId(userId)) return;
+
+      let active = true;
+
+      const loadAvatar = async () => {
+        try {
+          const res = await api.get(`/users/${userId}`);
+          if (active) {
+            setProfileImage(
+              typeof res.data?.avatar === "string" ? res.data.avatar : ""
+            );
           }
-
-
-
-        );
-
-
-
-
-
-
-
-      const messages =
-
-
-
-        Array.isArray(res.data)
-
-
-
-          ? res.data
-
-
-
-          : [];
-
-
-
-
-
-
-
-      const unread =
-
-
-
-        messages.filter(
-
-
-
-          (msg) => {
-
-
-
-
-
-
-
-            const alreadyRead =
-
-
-
-              (msg.readBy || [])
-
-
-
-                .map(String)
-
-
-
-                .includes(
-
-
-
-                  String(
-
-
-
-                    currentUserId
-
-
-
-                  )
-
-
-
-                );
-
-
-
-
-
-
-
+        } catch (err) {
+          console.error("Erreur de chargement de l'avatar :", err);
+        }
+      };
+
+      const loadMessages = async () => {
+        try {
+          const res = await api.get("/messages", {
+            params: { userId },
+          });
+
+          const messages = Array.isArray(res.data) ? res.data : [];
+          const unread = messages.filter((msg) => {
+            const alreadyRead = (msg.readBy || [])
+              .map(String)
+              .includes(String(userId));
             return !alreadyRead;
-
-
-
-
-
-
-
-          }
-
-
-
-        );
-
-
-
-
-
-
-
-      setUnreadCount(
-
-
-
-        unread.length
-
-
-
-      );
-
-
-
-
-
-
-
-    } catch (err) {
-
-
-
-
-
-
-
-      console.log(
-
-
-
-        "Erreur compteur messages:",
-
-
-
-        err
-
-
-
-      );
-
-
-
-
-
-
-
-      setUnreadCount(0);
-
-
-
-
-
-
-
-    }
-
-
-
-
-
-
-
-  };
-
-
-
-
-
-
-
-  loadMessages();  
-
-
-
-
-
-
-
-  const loadOrders = async () => {
-
-
-
-
-
-
-
-  try {
-
-
-
-
-
-
-
-    const user = getStoredUser();
-
-
-
-
-
-
-
-    const res = await api.get(
-
-
-
-      `/my-orders/${userId}`
-
-
-
-    );
-
-
-
-
-
-
-
-    const orders = res.data;
-
-
-
-
-
-
-
-    setPendingOrders(
-
-
-
-      orders.filter(
-
-
-
-        (o) => o.status === "En attente"
-
-
-
-      ).length
-
-
-
-    );
-
-
-
-
-
-
-
-    setShippedOrders(
-
-
-
-      orders.filter(
-
-
-
-        (o) => o.status === "En livraison"
-
-
-
-      ).length
-
-
-
-    );
-
-
-
-
-
-
-
-    setDeliveredOrders(
-
-
-
-      orders.filter(
-
-
-
-        (o) => o.status === "Livrée"
-
-
-
-      ).length
-
-
-
-    );
-
-
-
-
-
-
-
-    setCancelledOrders(
-
-
-
-      orders.filter(
-
-
-
-        (o) => o.status === "Annulée"
-
-
-
-      ).length
-
-
-
-    );
-
-
-
-
-
-
-
-  } catch (err) {
-
-
-
-
-
-
-
-    console.log(err);
-
-
-
-
-
-
-
-  }
-
-
-
-
-
-
-
-};
-
-
-
-
-
-
-
-loadOrders();
-
-
-
-
-
-
-
-}, []);
-
-
-
-
-
-
+          });
+
+          if (active) setUnreadCount(unread.length);
+        } catch (err) {
+          console.log("Erreur compteur messages:", err);
+          if (active) setUnreadCount(0);
+        }
+      };
+
+      const loadOrders = async () => {
+        try {
+          const res = await api.get(`/my-orders/${userId}`);
+          const customerOrders = Array.isArray(res.data) ? res.data : [];
+
+          if (!active) return;
+
+          setPendingOrders(
+            customerOrders.filter((o) => o.status === "En attente").length
+          );
+          setShippedOrders(
+            customerOrders.filter((o) => o.status === "En livraison").length
+          );
+          setDeliveredOrders(
+            customerOrders.filter((o) => o.status === "Livrée").length
+          );
+          setCancelledOrders(
+            customerOrders.filter((o) => o.status === "Annulée").length
+          );
+        } catch (err) {
+          console.error("Erreur de chargement des commandes :", err);
+        }
+      };
+
+      loadAvatar();
+      loadMessages();
+      loadOrders();
+
+      return () => {
+        active = false;
+      };
+    }, [sessionVerified, userId]);
 
   const quickActions = [
 
-
-
   {
-
-
 
     icon: <FaHeart />,
 
-
-
     title: "Favoris",
-
-
 
     path: "/favorites",
 
-
-
   },
 
-
-
-
-
-
-
   {
-
-
 
     icon: <FaBoxOpen />,
 
-
-
     title: "Commandes",
-
-
 
     path: "/my-orders",
 
-
-
   },
 
-
-
-
-
-
-
   {
-
-
 
     icon: <FaGift />,
 
-
-
     title: "Coupons",
-
-
 
     path: "/coupons",
 
-
-
   },
-
-
-
-
-
-
 
   {
 
-
-
     icon: <FaComments />,
-
-
 
     title: "Messages",
 
-
-
     path: "/messages",
-
-
 
   },
 
-
-
 ];
-
-
-
-
-
-
 
 const orders = [
 
-
-
   {
-
-
 
     icon: <FaClock />,
 
-
-
     title: "En attente",
-
-
 
     count: pendingOrders,
 
-
-
     path: "/orders/pending",
-
-
 
   },
 
-
-
-
-
-
-
   {
-
-
 
     icon: <FaTruck />,
 
-
-
     title: "En livraison",
-
-
 
     count: shippedOrders,
 
-
-
     path: "/orders/shipped",
-
-
 
   },
 
-
-
-
-
-
-
   {
-
-
 
     icon: <FaCheckCircle />,
 
-
-
     title: "Livrée",
-
-
 
     count: deliveredOrders,
 
-
-
     path: "/orders/delivered",
-
-
 
   },
 
-
-
-
-
-
-
   {
-
-
 
     icon: <FaTimesCircle />,
 
-
-
     title: "Annulées",
-
-
 
     count: cancelledOrders,
 
-
-
     path: "/orders/cancelled",
-
-
 
   },
 
-
-
 ];
-
-
-
-
-
-
 
 const features = [
 
-
-
   {
-
-
 
     icon: <FaMapMarkerAlt />,
 
-
-
     title: "Adresse",
-
-
 
     path: "/address",
 
-
-
   },
 
-
-
-
-
-
-
   {
-
-
 
     icon: <FaCreditCard />,
 
-
-
     title: "Paiement",
-
-
 
     path: "/payment",
 
-
-
   },
 
-
-
-
-
-
-
   {
-
-
 
     icon: <FaComments />,
 
-
-
     title: "Communauté",
-
-
 
     path: "/community",
 
-
-
 },
-
-
-
-
-
-
 
   {
 
-
-
     icon: <FaBullseye />,
-
-
 
     title: "Promotions",
 
-
-
     path: "/promotions",
-
-
 
   },
 
-
-
 ];
-
-
-
-
-
-
 
 if (!sessionVerified) {
   return null;
@@ -1548,584 +704,191 @@ if (!sessionVerified) {
 
 return (
 
-
-
-
-
-
-
   <div
 
     style={{
       minHeight: "100vh",
 
-
-
-
-
-
-
       background:
-
-
 
         "var(--season-page, #f8fafc)",
 
-
-
-
-
-
-
       paddingBottom: "110px",
-
-
-
-
-
-
 
       overflowX: "hidden",
 
-
-
     }}
-
-
 
   >
     {/* Palette saisonnière via les variables globales ; effets réalistes à ajouter dans une étape ultérieure. */}
 
-
-
-
-
-
-
-
     {/* HEADER */}
-
-
-
-
-
-
 
     <div
 
-
-
       style={{
-
-
 
         background:
 
-
-
           "linear-gradient(135deg,var(--season-primary, #4f46e5),var(--season-secondary, #7c3aed))",
-
-
-
-
-
-
 
         padding: "14px 16px 22px",
 
-
-
-
-
-
-
         borderBottomLeftRadius: "28px",
-
-
-
-
-
-
 
         borderBottomRightRadius: "28px",
 
-
-
-
-
-
-
         color: "white",
-
-
-
-
-
-
 
         boxShadow:
 
-
-
           "var(--season-button-shadow, 0 12px 30px rgba(79,70,229,0.25))",
-
-
-
-
-
-
 
         position: "relative",
 
-
-
-
-
-
-
         overflow: "hidden",
-
-
 
       }}
 
-
-
     >
-
-
-
-
-
-
 
       {/* Décoration */}
 
-
-
-
-
-
-
       <div
-
-
 
         style={{
 
-
-
           position: "absolute",
-
-
-
-
-
-
 
           top: "-40px",
 
-
-
-
-
-
-
           right: "-30px",
-
-
-
-
-
-
 
           width: "110px",
 
-
-
-
-
-
-
           height: "110px",
-
-
-
-
-
-
 
           borderRadius: "50%",
 
-
-
-
-
-
-
           background:
-
-
 
             "rgba(255,255,255,0.08)",
 
-
-
         }}
-
-
 
       />
 
-
-
-
-
-
-
       <div
 
-
-
         style={{
-
-
 
           position: "absolute",
 
-
-
-
-
-
-
           bottom: "-35px",
-
-
-
-
-
-
 
           left: "-25px",
 
-
-
-
-
-
-
           width: "85px",
-
-
-
-
-
-
 
           height: "85px",
 
-
-
-
-
-
-
           borderRadius: "50%",
-
-
-
-
-
-
 
           background:
 
-
-
             "rgba(255,255,255,0.05)",
 
-
-
         }}
-
-
 
       />
 
-
-
-
-
-
-
       <div
-
-
 
         style={{
 
-
-
           display: "flex",
-
-
-
-
-
-
 
           justifyContent:
 
-
-
             "space-between",
-
-
-
-
-
-
 
           alignItems: "center",
 
-
-
-
-
-
-
           position: "relative",
-
-
-
-
-
-
 
           zIndex: 2,
 
-
-
         }}
-
-
 
       >
 
-
-
-
-
-
-
         <div
 
-
-
   style={{
-
-
 
     display: "flex",
 
-
-
-
-
-
-
     alignItems: "center",
-
-
-
-
-
-
 
     gap: "10px",
 
-
-
-
-
-
-
     flex: 1,
-
-
-
-
-
-
 
     minWidth: 0,
 
-
-
   }}
 
-
-
 >
-
-
-
-
-
-
 
 <label
 
-
-
   onClick={(e) => {
-
-
-
-
-
-
 
     if (profileImage) {
 
-
-
-
-
-
-
       e.preventDefault();
-
-
-
-
-
-
 
       e.stopPropagation();
 
-
-
-
-
-
-
       setShowPhotoModal(
-
-
 
         true
 
-
-
       );
-
-
-
-
-
-
 
       return;
 
-
-
     }
-
-
-
-
-
-
 
   }}
 
-
-
-
-
-
-
   style={{
-
-
 
     cursor: "pointer",
 
-
-
     position: "relative",
-
-
 
     flexShrink: 0,
 
-
-
   }}
-
-
 
 >
 
-
-
-
-
-
-
  <input
-
-
 
   ref={fileInputRef}
 
-
-
-
-
-
-
   id="profileInput"
-
-
-
-
-
-
 
   type="file"
 
-
-
-
-
-
-
   accept="image/*"
-
-
-
-
-
-
 
   style={{
 
-
-
     display: "none",
 
-
-
   }}
-
-
-
-
-
-
 
   onChange={async (e) => {
     const input = e.currentTarget;
@@ -2188,405 +951,149 @@ return (
     }
   }}
 
-
-
 />
-
-
-
-
-
-
 
   <div
 
-
-
   style={{
-
-
 
     width: "58px",
 
-
-
-
-
-
-
     height: "58px",
-
-
-
-
-
-
 
     borderRadius: "50%",
 
-
-
-
-
-
-
     overflow: "hidden",
-
-
-
-
-
-
 
     background:
 
-
-
       "rgba(255,255,255,0.15)",
-
-
-
-
-
-
 
     display: "flex",
 
-
-
-
-
-
-
     justifyContent:
 
-
-
       "center",
-
-
-
-
-
-
 
     alignItems:
 
-
-
       "center",
-
-
-
-
-
-
 
     fontSize: "24px",
 
-
-
-
-
-
-
     border:
-
-
 
       "3px solid rgba(255,255,255,0.35)",
 
-
-
-
-
-
-
     boxShadow:
-
-
 
       "0 12px 30px rgba(0,0,0,0.18)",
 
-
-
-
-
-
-
     backdropFilter:
-
-
 
       "blur(10px)",
 
-
-
   }}
 
-
-
 >
-
-
-
-
-
-
 
     {profileImage ? (
 
-
-
-
-
-
-
       <img
-
-
 
         src={profileImage}
 
-
-
-
-
-
-
          alt=""
-
-
-
-
-
-
 
         style={{
 
-
-
           width: "100%",
-
-
-
-
-
-
 
           height: "100%",
 
-
-
-
-
-
-
           objectFit: "cover",
-
-
 
         }}
 
-
-
       />
-
-
-
-
-
-
 
     ) : (
 
-
-
-
-
-
-
   <FaUserCircle
-
-
 
     style={{
 
-
-
       fontSize: "32px",
-
-
-
-
-
-
 
       color:
 
-
-
         "rgba(255,255,255,0.9)",
-
-
 
     }}
 
-
-
   />
-
-
-
-
-
-
 
 )}
 
-
-
-
-
-
-
   </div>
-
-
-
-
-
-
 
 </label>
 
-
-
-
-
-
-
            <div
-
-
 
   style={{
 
-
-
     flex: 1,
-
-
 
     minWidth: 0,
 
-
-
   }}
 
-
-
 >
-
-
-
-
-
-
 
   <div
 
     style={{
 
-
-
       display: "flex",
-
-
 
       alignItems: "center",
 
-
-
       gap: "6px",
-
-
 
       marginBottom: "4px",
 
-
-
     }}
-
-
 
   >
 
-
-
-
-
-
-
     <h2
-
-
 
       style={{
 
-
-
         margin: 0,
-
-
 
         fontSize: "17px",
 
-
-
         fontWeight: "800",
-
-
 
         color: "#fff",
 
-
-
         whiteSpace: "nowrap",
-
-
 
         overflow: "hidden",
 
-
-
         textOverflow: "ellipsis",
-
-
 
         letterSpacing: "-0.3px",
 
-
-
       }}
-
-
 
     >
 
-
-
       {user.name}
 
-
-
     </h2>
-
-
-
-
-
-
 
     <span
       title="Compte vérifié par KONAN SHOPPING"
@@ -2625,4527 +1132,1471 @@ return (
       </svg>
     </span>
 
-
-
-
-
-
-
   </div>
-
-
-
-
-
-
 
   <p
 
-
-
     style={{
-
-
 
       margin: 0,
 
-
-
       fontSize: "12px",
-
-
 
       color: "rgba(255,255,255,0.85)",
 
-
-
       whiteSpace: "nowrap",
-
-
 
       overflow: "hidden",
 
-
-
       textOverflow: "ellipsis",
-
-
 
       fontWeight: "500",
 
-
-
     }}
 
-
-
   >
-
-
 
     {user.email}
 
-
-
   </p>
 
-
-
-
-
-
-
 </div>
 
-
-
 </div>
-
-
-
-
-
-
 
 <button
 
-
-
   onClick={() =>
-
-
 
     navigate("/message")
 
-
-
   }
-
-
-
-
-
-
 
   style={{
 
-
-
     position: "relative",
 
-
-
-
-
-
-
     border:
-
-
 
       "1px solid rgba(255,255,255,0.15)",
 
-
-
-
-
-
-
     background:
-
-
 
       "rgba(255,255,255,0.12)",
 
-
-
-
-
-
-
     backdropFilter:
 
-
-
       "blur(12px)",
-
-
-
-
-
-
 
     WebkitBackdropFilter:
 
-
-
       "blur(12px)",
-
-
-
-
-
-
 
     width: "38px",
 
-
-
-
-
-
-
     height: "38px",
-
-
-
-
-
-
 
     borderRadius: "12px",
 
-
-
-
-
-
-
     color: "#fff",
-
-
-
-
-
-
 
     cursor: "pointer",
 
-
-
-
-
-
-
     display: "flex",
-
-
-
-
-
-
 
     justifyContent: "center",
 
-
-
-
-
-
-
     alignItems: "center",
-
-
-
-
-
-
 
     boxShadow:
 
-
-
       "0 6px 18px rgba(0,0,0,0.12)",
 
-
-
-
-
-
-
     flexShrink: 0,
-
-
-
-
-
-
 
     marginRight: "8px",
 
-
-
-
-
-
-
     transition:
-
-
 
       "all 0.25s ease",
 
-
-
   }}
-
-
-
-
-
-
 
   onMouseEnter={(e) => {
 
-
-
-
-
-
-
     e.currentTarget.style.transform =
-
-
 
       "translateY(-2px)";
 
-
-
-
-
-
-
   }}
-
-
-
-
-
-
 
   onMouseLeave={(e) => {
 
-
-
-
-
-
-
     e.currentTarget.style.transform =
-
-
 
       "translateY(0)";
 
-
-
-
-
-
-
   }}
 
-
-
 >
-
-
-
-
-
-
 
   <FaEnvelope
 
-
-
     style={{
-
-
 
       fontSize: "15px",
 
-
-
     }}
-
-
 
   />
 
-
-
-
-
-
-
   <span
-
-
 
     style={{
 
-
-
       position: "absolute",
-
-
-
-
-
-
 
       top: "-4px",
 
-
-
-
-
-
-
       right: "-4px",
-
-
-
-
-
-
 
       minWidth: "16px",
 
-
-
-
-
-
-
       height: "16px",
-
-
-
-
-
-
 
       borderRadius: "999px",
 
-
-
-
-
-
-
       background:
-
-
 
         "rgba(255,255,255,0.25)",
 
-
-
-
-
-
-
       backdropFilter:
-
-
 
         "blur(10px)",
 
-
-
-
-
-
-
       border:
-
-
 
         "1px solid rgba(255,255,255,0.25)",
 
-
-
-
-
-
-
       color: "#fff",
-
-
-
-
-
-
 
       fontSize: "9px",
 
-
-
-
-
-
-
       fontWeight: "700",
-
-
-
-
-
-
 
       display: "flex",
 
-
-
-
-
-
-
       justifyContent: "center",
-
-
-
-
-
-
 
       alignItems: "center",
 
-
-
     }}
 
-
-
   >
-
-
 
     {unreadCount}
 
-
-
   </span>
 
-
-
-
-
-
-
 </button>
-
-
-
-
-
-
 
     <button
 
-
-
   onClick={() =>
-
-
 
     setShowLogoutModal(
 
-
-
       true
 
-
-
     )
-
-
 
   }
 
-
-
-
-
-
-
   style={{
-
-
 
     border: "1px solid rgba(255,255,255,0.15)",
 
-
-
-
-
-
-
     background:
-
-
 
       "rgba(255,255,255,0.12)",
 
-
-
-
-
-
-
     backdropFilter:
 
-
-
       "blur(12px)",
-
-
-
-
-
-
 
     WebkitBackdropFilter:
 
-
-
       "blur(12px)",
-
-
-
-
-
-
 
     width: "38px",
 
-
-
-
-
-
-
     height: "38px",
-
-
-
-
-
-
 
     borderRadius: "12px",
 
-
-
-
-
-
-
     color: "#fff",
-
-
-
-
-
-
 
     fontSize: "15px",
 
-
-
-
-
-
-
     cursor: "pointer",
-
-
-
-
-
-
 
     display: "flex",
 
-
-
-
-
-
-
     justifyContent: "center",
-
-
-
-
-
-
 
     alignItems: "center",
 
-
-
-
-
-
-
     boxShadow:
-
-
 
       "0 6px 18px rgba(0,0,0,0.12)",
 
-
-
-
-
-
-
     flexShrink: 0,
-
-
-
-
-
-
 
     transition:
 
-
-
       "all 0.25s ease",
 
-
-
   }}
-
-
-
-
-
-
 
   onMouseEnter={(e) => {
 
-
-
-
-
-
-
     e.currentTarget.style.transform =
-
-
 
       "translateY(-2px)";
 
-
-
-
-
-
-
   }}
-
-
-
-
-
-
 
   onMouseLeave={(e) => {
 
-
-
-
-
-
-
     e.currentTarget.style.transform =
-
-
 
       "translateY(0)";
 
-
-
-
-
-
-
   }}
 
-
-
 >
-
-
-
-
-
-
 
   <i
 
-
-
     className="fa-solid fa-right-from-bracket"
 
-
-
     style={{
-
-
 
       fontSize: "15px",
 
-
-
     }}
 
-
-
   />
-
-
-
-
-
-
 
 </button>
 
-
-
 </div>
 
-
-
 </div>
-
-
-
-
-
-
 
       {/* QUICK ACTIONS */}
 
-
-
-
-
-
-
 <div
 
-
-
   style={{
-
-
 
     display: "grid",
 
-
-
-
-
-
-
     gridTemplateColumns:
-
-
 
       "repeat(4,1fr)",
 
-
-
-
-
-
-
     gap: "10px",
 
-
-
-
-
-
-
     padding: "16px",
-
-
-
-
-
-
 
     marginTop: "-12px",
 
-
-
   }}
 
-
-
 >
-
-
-
-
-
-
 
   {quickActions.map(
 
-
-
     (item, index) => (
-
-
-
-
-
-
 
       <div
 
-
-
         key={index}
-
-
-
-
-
-
 
         onClick={() =>
 
-
-
           navigate(item.path)
-
-
 
         }
 
-
-
-
-
-
-
         onTouchStart={(e) => {
 
-
-
-
-
-
-
           e.currentTarget.style.transform =
-
-
 
             "scale(0.97)";
 
-
-
-
-
-
-
         }}
-
-
-
-
-
-
 
         onTouchEnd={(e) => {
 
-
-
-
-
-
-
           e.currentTarget.style.transform =
-
-
 
             "scale(1)";
 
-
-
-
-
-
-
         }}
-
-
-
-
-
-
 
         style={{
 
-
-
           background:
-
-
 
             "var(--season-surface, rgba(255,255,255,0.95))",
 
-
-
-
-
-
-
           borderRadius: "20px",
-
-
-
-
-
-
 
           padding: "16px 10px",
 
-
-
-
-
-
-
           display: "flex",
-
-
-
-
-
-
 
           flexDirection: "column",
 
-
-
-
-
-
-
           alignItems: "center",
-
-
-
-
-
-
 
           justifyContent:
 
-
-
             "center",
-
-
-
-
-
-
 
           gap: "8px",
 
-
-
-
-
-
-
           cursor: "pointer",
-
-
-
-
-
-
 
           border:
 
-
-
             "1px solid var(--season-border, rgba(99,102,241,0.12))",
 
-
-
-
-
-
-
           boxShadow:
-
-
 
             "0 10px 25px rgba(0,0,0,0.06)",
 
-
-
-
-
-
-
           backdropFilter:
-
-
 
             "blur(10px)",
 
-
-
-
-
-
-
           minHeight: "95px",
-
-
-
-
-
-
 
           transition:
 
-
-
             "all 0.25s ease",
-
-
 
         }}
 
-
-
       >
-
-
-
-
-
-
 
         <div
 
-
-
           style={{
-
-
 
             width: "42px",
 
-
-
-
-
-
-
             height: "42px",
-
-
-
-
-
-
 
             borderRadius: "14px",
 
-
-
-
-
-
-
             background:
-
-
 
               "linear-gradient(135deg,var(--season-glow, #ede9fe),var(--season-surface, #ddd6fe))",
 
-
-
-
-
-
-
             display: "flex",
-
-
-
-
-
-
 
             justifyContent:
 
-
-
               "center",
-
-
-
-
-
-
 
             alignItems:
 
-
-
               "center",
-
-
-
-
-
-
 
             fontSize: "18px",
 
-
-
-
-
-
-
             color: "var(--season-primary, #5b3cc4)",
-
-
-
-
-
-
 
             boxShadow:
 
-
-
               "var(--season-button-shadow, 0 6px 15px rgba(91,60,196,0.15))",
-
-
 
           }}
 
-
-
         >
-
-
 
           {item.icon}
 
-
-
         </div>
-
-
-
-
-
-
 
         <span
 
-
-
           style={{
-
-
 
             fontSize: "12px",
 
-
-
-
-
-
-
             fontWeight: "700",
-
-
-
-
-
-
 
             color: "var(--season-text, #111827)",
 
-
-
-
-
-
-
             textAlign: "center",
-
-
-
-
-
-
 
             lineHeight: "1.3",
 
-
-
           }}
-
-
 
         >
 
-
-
           {item.title}
-
-
 
         </span>
 
-
-
-
-
-
-
       </div>
-
-
-
-
-
-
 
     )
 
-
-
   )}
 
-
-
-
-
-
-
 </div>
-
-
-
-
-
-
 
 {/* MES COMMANDES */}
 
-
-
-
-
-
-
 <div
-
-
 
   style={{
 
-
-
     background:
-
-
 
       "var(--season-surface, rgba(255,255,255,0.95))",
 
-
-
-
-
-
-
     margin: "0 16px",
-
-
-
-
-
-
 
     borderRadius: "24px",
 
-
-
-
-
-
-
     padding: "18px",
-
-
-
-
-
-
 
     border:
 
-
-
       "1px solid var(--season-border, rgba(99,102,241,0.12))",
-
-
-
-
-
-
 
     boxShadow:
 
-
-
       "0 10px 25px rgba(0,0,0,0.06)",
-
-
-
-
-
-
 
     backdropFilter:
 
-
-
       "blur(10px)",
-
-
 
   }}
 
-
-
 >
-
-
-
-
-
-
 
   <div
 
-
-
     style={{
-
-
 
       display: "flex",
 
-
-
-
-
-
-
       justifyContent:
-
-
 
         "space-between",
 
-
-
-
-
-
-
       alignItems: "center",
-
-
-
-
-
-
 
       marginBottom: "18px",
 
-
-
     }}
-
-
 
   >
 
-
-
-
-
-
-
     <h2
-
-
 
       style={{
 
-
-
         margin: 0,
-
-
-
-
-
-
 
         fontSize: "18px",
 
-
-
-
-
-
-
         fontWeight: "800",
-
-
-
-
-
-
 
         color: "var(--season-text, #111827)",
 
-
-
       }}
 
-
-
     >
-
-
 
       Mes commandes
 
-
-
     </h2>
-
-
-
-
-
-
 
     <Link
 
-
-
       to="/my-orders"
 
-
-
-
-
-
-
       style={{
-
-
 
         textDecoration:
 
-
-
           "none",
-
-
-
-
-
-
 
         color: "var(--season-primary, #5b3cc4)",
 
-
-
-
-
-
-
         fontWeight: "700",
-
-
-
-
-
-
 
         fontSize: "13px",
 
-
-
       }}
 
-
-
     >
-
-
 
       Voir tout
 
-
-
     </Link>
-
-
-
-
-
-
 
   </div>
 
-
-
-
-
-
-
   <div
-
-
 
     style={{
 
-
-
       display: "grid",
-
-
-
-
-
-
 
       gridTemplateColumns:
 
-
-
         "repeat(4,1fr)",
-
-
-
-
-
-
 
       gap: "10px",
 
-
-
     }}
 
-
-
   >
-
-
-
-
-
-
 
     {orders.map((item, index) => (
 
-
-
-
-
-
-
       <div
-
-
 
         key={index}
 
-
-
-
-
-
-
         onClick={() =>
-
-
 
           navigate(item.path)
 
-
-
         }
-
-
-
-
-
-
 
         onTouchStart={(e) => {
 
-
-
-
-
-
-
           e.currentTarget.style.transform =
-
-
 
             "scale(0.97)";
 
-
-
-
-
-
-
         }}
-
-
-
-
-
-
 
         onTouchEnd={(e) => {
 
-
-
-
-
-
-
           e.currentTarget.style.transform =
-
-
 
             "scale(1)";
 
-
-
-
-
-
-
         }}
-
-
-
-
-
-
 
         style={{
 
-
-
           display: "flex",
-
-
-
-
-
-
 
           flexDirection: "column",
 
-
-
-
-
-
-
           alignItems: "center",
-
-
-
-
-
-
 
           justifyContent:
 
-
-
             "center",
-
-
-
-
-
-
 
           gap: "8px",
 
-
-
-
-
-
-
           padding: "12px 6px",
 
-
-
-
-
-
-
           cursor: "pointer",
-
-
-
-
-
-
 
           borderRadius: "16px",
 
-
-
-
-
-
-
           transition:
-
-
 
             "all 0.25s ease",
 
-
-
         }}
-
-
 
       >
 
-
-
-
-
-
-
         <div
-
-
 
   style={{
 
-
-
     position: "relative",
-
-
-
-
-
-
 
     width: "42px",
 
-
-
     height: "42px",
-
-
-
-
-
-
 
     borderRadius: "14px",
 
-
-
-
-
-
-
     background:
-
-
 
       "linear-gradient(135deg,var(--season-glow, #ede9fe),var(--season-surface, #ddd6fe))",
 
-
-
-
-
-
-
     display: "flex",
-
-
-
-
-
-
 
     justifyContent: "center",
 
-
-
-
-
-
-
     alignItems: "center",
-
-
-
-
-
-
 
     fontSize: "18px",
 
-
-
-
-
-
-
     color: "var(--season-primary, #5b3cc4)",
 
-
-
-
-
-
-
     boxShadow:
-
-
 
       "var(--season-button-shadow, 0 6px 15px rgba(91,60,196,0.15))",
 
-
-
   }}
 
-
-
 >
-
-
-
-
-
-
 
   {item.icon}
 
-
-
-
-
-
-
   <span
-
-
 
     style={{
 
-
-
       position: "absolute",
-
-
-
-
-
-
 
       top: "-5px",
 
-
-
-
-
-
-
       right: "-5px",
-
-
-
-
-
-
 
       minWidth: "18px",
 
-
-
-
-
-
-
       height: "18px",
-
-
-
-
-
-
 
       borderRadius: "999px",
 
-
-
-
-
-
-
       background:
-
-
 
         "rgba(255,255,255,0.25)",
 
-
-
-
-
-
-
       backdropFilter:
 
-
-
         "blur(10px)",
-
-
-
-
-
-
 
       WebkitBackdropFilter:
 
-
-
         "blur(10px)",
-
-
-
-
-
-
 
       border:
 
-
-
         "1px solid rgba(255,255,255,0.35)",
-
-
-
-
-
-
 
       color: "var(--season-primary, #5b3cc4)",
 
-
-
-
-
-
-
       fontSize: "10px",
-
-
-
-
-
-
 
       fontWeight: "800",
 
-
-
-
-
-
-
       display: "flex",
-
-
-
-
-
-
 
       justifyContent: "center",
 
-
-
-
-
-
-
       alignItems: "center",
 
-
-
-
-
-
-
       boxShadow:
-
-
 
         "var(--season-button-shadow, 0 4px 10px rgba(91,60,196,0.15))",
 
-
-
     }}
 
-
-
   >
-
-
 
     {item.count}
 
-
-
   </span>
 
-
-
-
-
-
-
 </div>
-
-
-
-
-
-
 
         <span
 
-
-
           style={{
-
-
 
             fontSize: "11px",
 
-
-
-
-
-
-
             color: "var(--season-muted, #4b5563)",
-
-
-
-
-
-
 
             textAlign: "center",
 
-
-
-
-
-
-
             fontWeight: "600",
-
-
-
-
-
-
 
             lineHeight: "1.3",
 
-
-
           }}
 
-
-
         >
-
-
 
           {item.title}
 
-
-
         </span>
 
-
-
-
-
-
-
       </div>
-
-
-
-
-
-
 
     ))}
 
-
-
-
-
-
-
   </div>
 
-
-
-
-
-
-
 </div>
-
-
-
-
-
-
 
     {/* IA SECTION */}
 
-
-
-
-
-
-
 <div
 
-
-
   style={{
-
-
 
     margin: "16px",
 
-
-
-
-
-
-
     background:
-
-
 
       "linear-gradient(135deg,var(--season-primary, rgba(96,165,250,0.95)),var(--season-secondary, rgba(59,130,246,0.88)))",
 
-
-
-
-
-
-
     backdropFilter:
 
-
-
       "blur(20px)",
-
-
-
-
-
-
 
     WebkitBackdropFilter:
 
-
-
       "blur(20px)",
 
-
-
-
-
-
-
     border:
-
-
 
       "1px solid rgba(255,255,255,0.25)",
 
-
-
-
-
-
-
     borderRadius: "22px",
-
-
-
-
-
-
 
     padding: "16px",
 
-
-
-
-
-
-
     color: "#fff",
-
-
-
-
-
-
 
     position: "relative",
 
-
-
-
-
-
-
     overflow: "hidden",
 
-
-
-
-
-
-
     boxShadow:
-
-
 
       "0 12px 30px rgba(59,130,246,0.20)",
 
-
-
   }}
 
-
-
 >
-
-
-
-
-
-
 
   {/* Décoration */}
 
-
-
-
-
-
-
   <div
-
-
 
     style={{
 
-
-
       position: "absolute",
-
-
-
-
-
-
 
       top: "-35px",
 
-
-
-
-
-
-
       right: "-35px",
-
-
-
-
-
-
 
       width: "90px",
 
-
-
-
-
-
-
       height: "90px",
-
-
-
-
-
-
 
       borderRadius: "50%",
 
-
-
-
-
-
-
       background:
-
-
 
         "rgba(255,255,255,0.12)",
 
-
-
     }}
-
-
 
   />
 
-
-
-
-
-
-
   <div
 
-
-
     style={{
-
-
 
       position: "absolute",
 
-
-
-
-
-
-
       bottom: "-30px",
-
-
-
-
-
-
 
       left: "-30px",
 
-
-
-
-
-
-
       width: "70px",
-
-
-
-
-
-
 
       height: "70px",
 
-
-
-
-
-
-
       borderRadius: "50%",
 
-
-
-
-
-
-
       background:
-
-
 
         "rgba(255,255,255,0.08)",
 
-
-
     }}
-
-
 
   />
 
-
-
-
-
-
-
   <div
-
-
 
     style={{
 
-
-
       display: "flex",
-
-
-
-
-
-
 
       alignItems: "center",
 
-
-
-
-
-
-
       gap: "10px",
-
-
-
-
-
-
 
       marginBottom: "10px",
 
-
-
-
-
-
-
       position: "relative",
-
-
-
-
-
-
 
       zIndex: 2,
 
-
-
     }}
-
-
 
   >
 
-
-
-
-
-
-
     <div
 
-
-
       style={{
-
-
 
         width: "40px",
 
-
-
-
-
-
-
         height: "40px",
-
-
-
-
-
-
 
         borderRadius: "12px",
 
-
-
-
-
-
-
         background:
-
-
 
           "rgba(255,255,255,0.18)",
 
-
-
-
-
-
-
         display: "flex",
-
-
-
-
-
-
 
         justifyContent:
 
-
-
           "center",
-
-
-
-
-
-
 
         alignItems:
 
-
-
           "center",
-
-
 
       }}
 
-
-
     >
-
-
-
-
-
-
 
       <FaRobot
 
-
-
         style={{
-
-
 
           fontSize: "18px",
 
-
-
         }}
-
-
 
       />
 
-
-
-
-
-
-
     </div>
-
-
-
-
-
-
 
     <div>
 
-
-
-
-
-
-
       <h2
-
-
 
         style={{
 
-
-
           margin: 0,
-
-
-
-
-
-
 
           fontSize: "16px",
 
-
-
-
-
-
-
           fontWeight: "800",
-
-
 
         }}
 
-
-
       >
-
-
 
         IA Konan Shopping
 
-
-
       </h2>
-
-
-
-
-
-
 
       <span
 
-
-
         style={{
-
-
 
           fontSize: "11px",
 
-
-
-
-
-
-
           opacity: 0.9,
-
-
 
         }}
 
-
-
       >
-
-
 
         Assistant intelligent
 
-
-
       </span>
-
-
-
-
-
-
 
     </div>
 
-
-
-
-
-
-
   </div>
-
-
-
-
-
-
 
   <p
 
-
-
     style={{
 
-
-
       fontSize: "12px",
-
-
-
-
-
-
 
       lineHeight: "1.6",
 
-
-
-
-
-
-
       marginBottom: "14px",
-
-
-
-
-
-
 
       opacity: 0.95,
 
-
-
-
-
-
-
       position: "relative",
-
-
-
-
-
-
 
       zIndex: 2,
 
-
-
     }}
 
-
-
   >
-
-
 
     Découvrez des recommandations
 
-
-
     personnalisées selon vos goûts,
-
-
 
     vos recherches et vos achats.
 
-
-
   </p>
-
-
-
-
-
-
 
   <button
 
-
-
     onClick={() =>
-
-
 
       navigate("/ai")
 
-
-
     }
 
-
-
-
-
-
-
     style={{
-
-
 
       border: "none",
 
-
-
-
-
-
-
       background:
-
-
 
         "var(--season-surface, rgba(255,255,255,0.95))",
 
-
-
-
-
-
-
       color: "var(--season-primary, #2563eb)",
-
-
-
-
-
-
 
       height: "40px",
 
-
-
-
-
-
-
       padding: "0 14px",
-
-
-
-
-
-
 
       borderRadius: "12px",
 
-
-
-
-
-
-
       fontWeight: "800",
-
-
-
-
-
-
 
       fontSize: "12px",
 
-
-
-
-
-
-
       cursor: "pointer",
-
-
-
-
-
-
 
       display: "flex",
 
-
-
-
-
-
-
       alignItems: "center",
-
-
-
-
-
-
 
       gap: "8px",
 
-
-
-
-
-
-
       position: "relative",
-
-
-
-
-
-
 
       zIndex: 2,
 
-
-
-
-
-
-
       boxShadow:
-
-
 
         "0 6px 15px rgba(255,255,255,0.20)",
 
-
-
     }}
 
-
-
   >
-
-
-
-
-
-
 
     <FaRobot />
 
-
-
-
-
-
-
     Explorer l'IA
-
-
-
-
-
-
 
     <FaArrowRight />
 
-
-
-
-
-
-
   </button>
 
-
-
-
-
-
-
 </div>
-
-
-
-
-
-
 
       {/* FEATURES */}
 
-
-
-
-
-
-
 <div
-
-
 
   style={{
 
-
-
     background:
-
-
 
       "var(--season-surface, rgba(255,255,255,0.95))",
 
-
-
-
-
-
-
     margin: "0 16px",
-
-
-
-
-
-
 
     borderRadius: "24px",
 
-
-
-
-
-
-
     padding: "18px",
-
-
-
-
-
-
 
     border:
 
-
-
       "1px solid var(--season-border, rgba(99,102,241,0.12))",
-
-
-
-
-
-
 
     boxShadow:
 
-
-
       "0 10px 25px rgba(0,0,0,0.06)",
-
-
-
-
-
-
 
     backdropFilter:
 
-
-
       "blur(10px)",
-
-
 
   }}
 
-
-
 >
-
-
-
-
-
-
 
   <div
 
-
-
     style={{
-
-
 
       display: "flex",
 
-
-
-
-
-
-
       justifyContent:
-
-
 
         "space-between",
 
-
-
-
-
-
-
       alignItems: "center",
-
-
-
-
-
-
 
       marginBottom: "18px",
 
-
-
     }}
 
-
-
   >
-
-
-
-
-
-
 
     <h2
 
-
-
       style={{
-
-
 
         margin: 0,
 
-
-
-
-
-
-
         fontSize: "18px",
-
-
-
-
-
-
 
         fontWeight: "800",
 
-
-
-
-
-
-
         color: "var(--season-text, #111827)",
-
-
 
       }}
 
-
-
     >
-
-
 
       Plus de fonctionnalités
 
-
-
     </h2>
-
-
-
-
-
-
 
   </div>
 
-
-
-
-
-
-
   <div
 
-
-
     style={{
-
-
 
       display: "grid",
 
-
-
-
-
-
-
       gridTemplateColumns:
-
-
 
         "repeat(4,1fr)",
 
-
-
-
-
-
-
       gap: "10px",
-
-
 
     }}
 
-
-
   >
-
-
-
-
-
-
 
     {features.map(
 
-
-
       (item, index) => (
-
-
-
-
-
-
 
         <div
 
-
-
           key={index}
-
-
-
-
-
-
 
           onClick={() =>
 
-
-
             navigate(item.path)
-
-
 
           }
 
-
-
-
-
-
-
           onTouchStart={(e) => {
 
-
-
-
-
-
-
             e.currentTarget.style.transform =
-
-
 
               "scale(0.97)";
 
-
-
-
-
-
-
           }}
-
-
-
-
-
-
 
           onTouchEnd={(e) => {
 
-
-
-
-
-
-
             e.currentTarget.style.transform =
-
-
 
               "scale(1)";
 
-
-
-
-
-
-
           }}
 
-
-
-
-
-
-
           style={{
-
-
 
             display: "flex",
 
-
-
-
-
-
-
             flexDirection:
-
-
 
               "column",
 
-
-
-
-
-
-
             alignItems:
 
-
-
               "center",
-
-
-
-
-
-
 
             justifyContent:
 
-
-
               "center",
-
-
-
-
-
-
 
             gap: "8px",
 
-
-
-
-
-
-
             cursor: "pointer",
-
-
-
-
-
-
 
             padding: "12px 6px",
 
-
-
-
-
-
-
             borderRadius: "16px",
-
-
-
-
-
-
 
             transition:
 
-
-
               "all 0.25s ease",
 
-
-
           }}
-
-
 
         >
 
-
-
-
-
-
-
           <div
 
-
-
             style={{
-
-
 
               width: "42px",
 
-
-
-
-
-
-
               height: "42px",
-
-
-
-
-
-
 
               borderRadius: "14px",
 
-
-
-
-
-
-
               background:
-
-
 
                 "linear-gradient(135deg,var(--season-glow, #dbeafe),var(--season-surface, #bfdbfe))",
 
-
-
-
-
-
-
               display: "flex",
-
-
-
-
-
-
 
               justifyContent:
 
-
-
                 "center",
-
-
-
-
-
-
 
               alignItems:
 
-
-
                 "center",
-
-
-
-
-
-
 
               fontSize: "18px",
 
-
-
-
-
-
-
               color: "var(--season-primary, #2563eb)",
-
-
-
-
-
-
 
               boxShadow:
 
-
-
                 "var(--season-button-shadow, 0 6px 15px rgba(37,99,235,0.15))",
-
-
 
             }}
 
-
-
           >
-
-
 
             {item.icon}
 
-
-
           </div>
-
-
-
-
-
-
 
           <span
 
-
-
             style={{
-
-
 
               fontSize: "11px",
 
-
-
-
-
-
-
               textAlign: "center",
-
-
-
-
-
-
 
               color: "var(--season-muted, #374151)",
 
-
-
-
-
-
-
               fontWeight: "600",
-
-
-
-
-
-
 
               lineHeight: "1.3",
 
-
-
             }}
-
-
 
           >
 
-
-
             {item.title}
-
-
 
           </span>
 
-
-
-
-
-
-
         </div>
-
-
-
-
-
-
 
       )
 
-
-
     )}
-
-
-
-
-
-
 
   </div>
 
-
-
-
-
-
-
 </div>
-
-
-
-
-
-
 
      {showPhotoModal && (
 
-
-
-
-
-
-
   <div
-
-
 
     onClick={() =>
 
-
-
       setShowPhotoModal(false)
-
-
 
     }
 
-
-
-
-
-
-
     style={{
-
-
 
       position: "fixed",
 
-
-
       inset: 0,
-
-
-
-
-
-
 
       background:
 
-
-
         "rgba(0,0,0,0.35)",
-
-
-
-
-
-
 
       backdropFilter:
 
-
-
         "blur(10px)",
-
-
-
-
-
-
 
       WebkitBackdropFilter:
 
-
-
         "blur(10px)",
-
-
-
-
-
-
 
       display: "flex",
 
-
-
-
-
-
-
       justifyContent:
 
-
-
         "center",
-
-
-
-
-
-
 
       alignItems:
 
-
-
         "center",
-
-
-
-
-
-
 
       zIndex: 9999,
 
-
-
-
-
-
-
       padding: "20px",
-
-
 
     }}
 
-
-
   >
-
-
-
-
-
-
 
     <div
 
-
-
       onClick={(e) =>
-
-
 
         e.stopPropagation()
 
-
-
       }
-
-
-
-
-
-
 
       style={{
 
-
-
         width: "82%",
-
-
-
-
-
-
 
         maxWidth: "260px",
 
-
-
-
-
-
-
         background:
-
-
 
           "var(--season-surface, rgba(255,255,255,0.95))",
 
-
-
-
-
-
-
         backdropFilter:
 
-
-
           "blur(20px)",
-
-
-
-
-
-
 
         WebkitBackdropFilter:
 
-
-
           "blur(20px)",
-
-
-
-
-
-
 
         border:
 
-
-
           "1px solid rgba(255,255,255,0.45)",
-
-
-
-
-
-
 
         borderRadius: "20px",
 
-
-
-
-
-
-
         padding: "16px 14px",
-
-
-
-
-
-
 
         textAlign: "center",
 
-
-
-
-
-
-
         boxShadow:
-
-
 
           "0 15px 40px rgba(0,0,0,0.15)",
 
-
-
       }}
-
-
 
     >
 
-
-
-
-
-
-
       <div
 
-
-
         style={{
-
-
 
           width: "50px",
 
-
-
-
-
-
-
           height: "50px",
-
-
-
-
-
-
 
           margin: "0 auto 12px",
 
-
-
-
-
-
-
           borderRadius: "50%",
 
-
-
-
-
-
-
           background:
-
-
 
             "var(--season-glow, rgba(79,70,229,0.12))",
 
-
-
-
-
-
-
           display: "flex",
-
-
-
-
-
-
 
           justifyContent:
 
-
-
             "center",
-
-
-
-
-
-
 
           alignItems:
 
-
-
             "center",
-
-
 
         }}
 
-
-
       >
-
-
-
-
-
-
 
         <FaUserCircle
 
-
-
           style={{
-
-
 
             color: "var(--season-primary, #4f46e5)",
 
-
-
-
-
-
-
             fontSize: "26px",
-
-
 
           }}
 
-
-
         />
-
-
-
-
-
-
 
       </div>
 
-
-
-
-
-
-
       <h3
 
-
-
         style={{
-
-
 
           margin: 0,
 
-
-
-
-
-
-
           fontSize: "16px",
-
-
-
-
-
-
 
           fontWeight: "800",
 
-
-
-
-
-
-
           color: "var(--season-text, #0f172a)",
-
-
 
         }}
 
-
-
       >
-
-
 
         Photo de profil
 
-
-
       </h3>
-
-
-
-
-
-
 
       <p
 
-
-
         style={{
-
-
 
           marginTop: "8px",
 
-
-
-
-
-
-
           marginBottom: "14px",
 
-
-
-
-
-
-
           fontSize: "12px",
-
-
-
-
-
-
 
           lineHeight: "1.5",
 
-
-
-
-
-
-
           color: "var(--season-muted, #374151)",
-
-
-
-
-
-
 
           fontWeight: "500",
 
-
-
         }}
 
-
-
       >
-
-
 
         Gérez votre photo de profil
 
-
-
         Konan Shopping.
-
-
 
       </p>
 
-
-
-
-
-
-
       <button
-
-
 
         onClick={() => {
 
-
-
-
-
-
-
           fileInputRef.current?.click();
-
-
-
-
-
-
 
           setShowPhotoModal(
 
-
-
             false
-
-
 
           );
 
-
-
-
-
-
-
         }}
-
-
-
-
-
-
 
         style={{
 
-
-
           width: "100%",
-
-
-
-
-
-
 
           height: "40px",
 
-
-
-
-
-
-
           border: "none",
-
-
-
-
-
-
 
           borderRadius: "12px",
 
-
-
-
-
-
-
           background:
-
-
 
             "linear-gradient(135deg,var(--season-primary, #4f46e5),var(--season-secondary, #4338ca))",
 
-
-
-
-
-
-
           color: "#fff",
-
-
-
-
-
-
 
           fontWeight: "700",
 
-
-
-
-
-
-
           fontSize: "12px",
-
-
-
-
-
-
 
           cursor: "pointer",
 
-
-
-
-
-
-
           marginBottom: "8px",
-
-
-
-
-
-
 
           display: "flex",
 
-
-
-
-
-
-
           alignItems: "center",
-
-
-
-
-
-
 
           justifyContent:
 
-
-
             "center",
-
-
-
-
-
-
 
           gap: "6px",
 
-
-
-
-
-
-
           boxShadow:
-
-
 
             "0 8px 20px rgba(79,70,229,0.25)",
 
-
-
         }}
-
-
 
       >
 
-
-
-
-
-
-
         <FaCamera />
-
-
-
-
-
-
 
         Modifier la photo
 
-
-
-
-
-
-
       </button>
 
-
-
-
-
-
-
       <button
-
-
 
        onClick={async () => {
   try {
@@ -7161,2466 +2612,850 @@ return (
   }
 }}
 
-
-
-
-
-
-
         style={{
-
-
 
           width: "100%",
 
-
-
-
-
-
-
           height: "40px",
-
-
-
-
-
-
 
           border: "none",
 
-
-
-
-
-
-
           borderRadius: "12px",
 
-
-
-
-
-
-
           background:
-
-
 
             "linear-gradient(135deg,#ef4444,#dc2626)",
 
-
-
-
-
-
-
           color: "#fff",
-
-
-
-
-
-
 
           fontWeight: "700",
 
-
-
-
-
-
-
           fontSize: "12px",
-
-
-
-
-
-
 
           cursor: "pointer",
 
-
-
-
-
-
-
           marginBottom: "8px",
 
-
-
-
-
-
-
           display: "flex",
-
-
-
-
-
-
 
           alignItems: "center",
 
-
-
-
-
-
-
           justifyContent:
 
-
-
             "center",
-
-
-
-
-
-
 
           gap: "6px",
 
-
-
-
-
-
-
           boxShadow:
-
-
 
             "0 8px 20px rgba(239,68,68,0.25)",
 
-
-
         }}
 
-
-
       >
-
-
-
-
-
-
 
         <FaTrash />
 
-
-
-
-
-
-
         Supprimer la photo
-
-
-
-
-
-
 
       </button>
 
-
-
-
-
-
-
     </div>
-
-
-
-
-
-
 
   </div>
 
-
-
-
-
-
-
 )}
-
-
-
-
-
-
 
 {showLogoutModal && (
 
-
-
-
-
-
-
   <div
-
-
 
     onClick={() =>
 
-
-
       setShowLogoutModal(
-
-
 
         false
 
-
-
       )
-
-
 
     }
 
-
-
-
-
-
-
     style={{
-
-
 
       position: "fixed",
 
-
-
       inset: 0,
-
-
-
-
-
-
 
       background:
 
-
-
         "rgba(0,0,0,0.35)",
-
-
-
-
-
-
 
       backdropFilter:
 
-
-
         "blur(12px)",
-
-
-
-
-
-
 
       WebkitBackdropFilter:
 
-
-
         "blur(12px)",
 
-
-
-
-
-
-
       display: "flex",
-
-
-
-
-
-
 
       justifyContent:
 
-
-
         "center",
-
-
-
-
-
-
 
       alignItems:
 
-
-
         "center",
-
-
-
-
-
-
 
       zIndex: 9999,
 
-
-
-
-
-
-
       padding: "20px",
-
-
 
     }}
 
-
-
   >
 
-
-
-
-
-
-
     <div
-
-
 
       onClick={(e) =>
 
-
-
         e.stopPropagation()
-
-
 
       }
 
-
-
-
-
-
-
       style={{
-
-
 
         width: "88%",
 
-
-
-
-
-
-
         maxWidth: "290px",
-
-
-
-
-
-
 
         background:
 
-
-
           "var(--season-surface, rgba(255,255,255,0.92))",
-
-
-
-
-
-
 
         backdropFilter:
 
-
-
           "blur(25px)",
-
-
-
-
-
-
 
         WebkitBackdropFilter:
 
-
-
           "blur(25px)",
-
-
-
-
-
-
 
         border:
 
-
-
           "1px solid rgba(255,255,255,0.45)",
-
-
-
-
-
-
 
         borderRadius: "24px",
 
-
-
-
-
-
-
         padding: "20px 18px",
-
-
-
-
-
-
 
         textAlign: "center",
 
-
-
-
-
-
-
         boxShadow:
-
-
 
           "0 20px 50px rgba(0,0,0,0.18)",
 
-
-
       }}
-
-
 
     >
 
-
-
-
-
-
-
       <div
 
-
-
         style={{
-
-
 
           width: "58px",
 
-
-
-
-
-
-
           height: "58px",
-
-
-
-
-
-
 
           margin: "0 auto 14px",
 
-
-
-
-
-
-
           borderRadius: "50%",
-
-
-
-
-
-
 
           background:
 
-
-
             "rgba(239,68,68,0.12)",
 
-
-
-
-
-
-
           display: "flex",
-
-
-
-
-
-
 
           justifyContent:
 
-
-
             "center",
-
-
-
-
-
-
 
           alignItems:
 
-
-
             "center",
-
-
 
         }}
 
-
-
       >
-
-
-
-
-
-
 
         <FaExclamationTriangle
 
-
-
           style={{
-
-
 
             color: "#ef4444",
 
-
-
-
-
-
-
             fontSize: "24px",
 
-
-
           }}
-
-
 
         />
 
-
-
-
-
-
-
       </div>
-
-
-
-
-
-
 
       <h3
 
-
-
         style={{
-
-
 
           margin: 0,
 
-
-
-
-
-
-
           fontSize: "18px",
-
-
-
-
-
-
 
           fontWeight: "800",
 
-
-
-
-
-
-
           color: "var(--season-text, #0f172a)",
-
-
 
         }}
 
-
-
       >
-
-
 
         Déconnexion
 
-
-
       </h3>
-
-
-
-
-
-
 
       <p
 
-
-
         style={{
-
-
 
           marginTop: "10px",
 
-
-
-
-
-
-
           fontSize: "13px",
-
-
-
-
-
-
 
           lineHeight: "1.6",
 
-
-
-
-
-
-
           color: "var(--season-muted, #374151)",
-
-
-
-
-
-
 
           fontWeight: "500",
 
-
-
         }}
 
-
-
       >
-
-
 
         Voulez-vous vraiment vous
 
-
-
         déconnecter de votre compte
-
-
 
         Konan Shopping ?
 
-
-
       </p>
-
-
-
-
-
-
 
       <div
 
-
-
         style={{
-
-
 
           display: "flex",
 
-
-
-
-
-
-
           gap: "10px",
-
-
-
-
-
-
 
           marginTop: "18px",
 
-
-
         }}
-
-
 
       >
 
-
-
-
-
-
-
         <button
-
-
 
           onClick={() =>
 
-
-
             setShowLogoutModal(
-
-
 
               false
 
-
-
             )
-
-
 
           }
 
-
-
-
-
-
-
           style={{
-
-
 
             flex: 1,
 
-
-
-
-
-
-
             height: "42px",
-
-
-
-
-
-
 
             border:
 
-
-
               "1px solid #e5e7eb",
-
-
-
-
-
-
 
             borderRadius: "14px",
 
-
-
-
-
-
-
             background:
-
-
 
               "var(--season-surface, #ffffff)",
 
-
-
-
-
-
-
             color: "var(--season-text, #111827)",
-
-
-
-
-
-
 
             fontWeight: "700",
 
-
-
-
-
-
-
             fontSize: "13px",
-
-
-
-
-
-
 
             cursor: "pointer",
 
-
-
-
-
-
-
             display: "flex",
-
-
-
-
-
-
 
             justifyContent:
 
-
-
               "center",
-
-
-
-
-
-
 
             alignItems:
 
-
-
               "center",
-
-
-
-
-
-
 
             gap: "6px",
 
-
-
           }}
 
-
-
         >
-
-
-
-
-
-
 
           <FaTimes />
 
-
-
-
-
-
-
           Non
 
-
-
-
-
-
-
         </button>
-
-
-
-
-
-
 
         <button
 
-
-
           onClick={logout}
-
-
-
-
-
-
 
           style={{
 
-
-
             flex: 1,
-
-
-
-
-
-
 
             height: "42px",
 
-
-
-
-
-
-
             border: "none",
-
-
-
-
-
-
 
             borderRadius: "14px",
 
-
-
-
-
-
-
             background:
-
-
 
               "linear-gradient(135deg,#ef4444,#dc2626)",
 
-
-
-
-
-
-
             color: "#fff",
-
-
-
-
-
-
 
             fontWeight: "700",
 
-
-
-
-
-
-
             fontSize: "13px",
-
-
-
-
-
-
 
             cursor: "pointer",
 
-
-
-
-
-
-
             display: "flex",
-
-
-
-
-
-
 
             justifyContent:
 
-
-
               "center",
-
-
-
-
-
-
 
             alignItems:
 
-
-
               "center",
-
-
-
-
-
-
 
             gap: "6px",
 
-
-
-
-
-
-
             boxShadow:
-
-
 
               "0 8px 20px rgba(239,68,68,0.25)",
 
-
-
           }}
-
-
 
         >
 
-
-
-
-
-
-
           <FaSignOutAlt />
-
-
-
-
-
-
 
           Oui
 
-
-
-
-
-
-
         </button>
-
-
-
-
-
-
 
       </div>
 
-
-
-
-
-
-
     </div>
 
-
-
-
-
-
-
   </div>
-
-
-
-
-
-
 
 )}
 
-
-
-
-
-
-
 {/* ================= FOOTER PREMIUM ================= */}
-
-
-
-
-
-
 
 <div
 
-
-
   style={{
-
-
 
     marginTop: "30px",
 
-
-
-
-
-
-
     background: "var(--season-surface, #FFFFFF)",
-
-
-
-
-
-
 
     borderTop: "1px solid #E5E7EB",
 
-
-
-
-
-
-
     borderRadius:
 
-
-
       window.innerWidth < 768
-
-
 
         ? "18px 18px 0 0"
 
-
-
         : "24px 24px 0 0",
-
-
-
-
-
-
 
     padding:
 
-
-
       window.innerWidth < 768
-
-
 
         ? "18px 14px"
 
-
-
         : "30px 28px",
-
-
-
-
-
-
 
     boxShadow:
 
-
-
       "0 -4px 20px rgba(0,0,0,.04)",
-
-
 
   }}
 
-
-
 >
-
-
-
-
-
-
 
   {/* LOGO */}
 
-
-
-
-
-
-
   <div
-
-
 
     style={{
 
-
-
       display: "flex",
-
-
 
       justifyContent: "center",
 
-
-
       alignItems: "center",
-
-
 
       gap: "10px",
 
-
-
       marginBottom: "10px",
-
-
 
     }}
 
-
-
   >
-
-
-
-
-
-
 
     <img
 
-
-
       src="/logo.jpg"
-
-
 
       alt="Konan Shopping"
 
-
-
-
-
-
-
       style={{
-
-
 
         width:
 
-
-
           window.innerWidth < 768
-
-
 
             ? "34px"
 
-
-
             : "42px",
-
-
-
-
-
-
 
         height:
 
-
-
           window.innerWidth < 768
-
-
 
             ? "34px"
 
-
-
             : "42px",
-
-
-
-
-
-
 
         borderRadius: "10px",
 
-
-
-
-
-
-
         objectFit: "cover",
-
-
-
-
-
-
 
         boxShadow:
 
-
-
           "0 4px 12px rgba(0,0,0,.08)",
-
-
 
       }}
 
-
-
     />
-
-
-
-
-
-
 
     <h2
 
-
-
       translate="no"
 
-
-
       style={{
-
-
 
         margin: 0,
 
-
-
-
-
-
-
         fontSize:
-
-
 
           window.innerWidth < 768
 
-
-
             ? "17px"
-
-
 
             : "21px",
 
-
-
-
-
-
-
         fontWeight: "900",
-
-
-
-
-
-
 
         color: "var(--season-text, #111827)",
 
-
-
       }}
 
-
-
     >
-
-
 
       KONAN SHOPPING
 
-
-
     </h2>
 
-
-
-
-
-
-
   </div>
-
-
-
-
-
-
 
   {/* DESCRIPTION */}
 
-
-
-
-
-
-
   <p
-
-
 
     style={{
 
-
-
       textAlign: "center",
-
-
-
-
-
-
 
       color: "var(--season-muted, #6B7280)",
 
-
-
-
-
-
-
       fontSize:
-
-
 
         window.innerWidth < 768
 
-
-
           ? "12px"
-
-
 
           : "13px",
 
-
-
-
-
-
-
       lineHeight: "20px",
-
-
-
-
-
-
 
       maxWidth: "500px",
 
-
-
-
-
-
-
       margin: "0 auto 18px auto",
-
-
 
     }}
 
-
-
   >
-
-
 
     Votre boutique en ligne de confiance au Cameroun.
 
-
-
     Paiement uniquement à la livraison, produits
-
-
 
     soigneusement sélectionnés et livraison rapide.
 
-
-
   </p>
-
-
-
-
-
-
 
 {/* ================= LIENS ================= */}
 
-
-
-
-
-
-
 <div
-
-
 
   style={{
 
-
-
     display: "flex",
-
-
 
     justifyContent: "center",
 
-
-
     alignItems: "center",
-
-
 
     flexWrap: "wrap",
 
-
-
     gap: window.innerWidth < 768 ? "16px" : "28px",
-
-
 
     marginBottom: "20px",
 
-
-
   }}
-
-
 
 >
 
-
-
-
-
-
-
   <Link
-
-
 
     to="/privacy-policy"
 
-
-
     style={{
-
-
 
       display: "flex",
 
-
-
       alignItems: "center",
-
-
 
       gap: "6px",
 
-
-
       textDecoration: "none",
-
-
 
       color: "var(--season-primary, #4B2E83)",
 
-
-
       fontWeight: "700",
-
-
 
       fontSize: window.innerWidth < 768 ? "12px" : "13px",
 
-
-
       whiteSpace: "nowrap",
-
-
 
       transition: ".25s",
 
-
-
     }}
 
-
-
   >
-
-
 
     <FaShieldAlt
 
-
-
       style={{
-
-
 
         fontSize: "15px",
 
-
-
       }}
 
-
-
     />
-
-
-
-
-
-
 
     Politique
 
-
-
   </Link>
-
-
-
-
-
-
 
   <Link
 
-
-
     to="/conditions"
-
-
 
     style={{
 
-
-
       display: "flex",
-
-
 
       alignItems: "center",
 
-
-
       gap: "6px",
 
-
-
       textDecoration: "none",
-
-
 
       color: "var(--season-primary, #4B2E83)",
 
-
-
       fontWeight: "700",
-
-
 
       fontSize: window.innerWidth < 768 ? "12px" : "13px",
 
-
-
       whiteSpace: "nowrap",
-
-
 
       transition: ".25s",
 
-
-
     }}
 
-
-
   >
-
-
 
     <FaFileContract
 
-
-
       style={{
-
-
 
         fontSize: "15px",
 
-
-
       }}
 
-
-
     />
-
-
-
-
-
-
 
     Conditions
 
-
-
   </Link>
-
-
-
-
-
-
 
   <a
 
-
-
     href="https://wa.me/237694641329"
-
-
 
     target="_blank"
 
-
-
     rel="noreferrer"
-
-
 
     style={{
 
-
-
       display: "flex",
-
-
 
       alignItems: "center",
 
-
-
       gap: "6px",
-
-
 
       textDecoration: "none",
 
-
-
       color: "#16A34A",
-
-
 
       fontWeight: "700",
 
-
-
       fontSize: window.innerWidth < 768 ? "12px" : "13px",
-
-
 
       whiteSpace: "nowrap",
 
-
-
       transition: ".25s",
-
-
 
     }}
 
-
-
   >
-
-
 
     <FaWhatsapp
 
-
-
       style={{
-
-
 
         fontSize: "16px",
 
-
-
       }}
-
-
 
     />
 
-
-
-
-
-
-
     WhatsApp
-
-
 
   </a>
 
-
-
-
-
-
-
 </div>
-
-
-
-
-
-
 
   {/* AVANTAGES */}
 
-
-
-
-
-
-
   <div
 
-
-
     style={{
-
-
 
       display: "flex",
 
-
-
-
-
-
-
       flexWrap: "wrap",
-
-
-
-
-
-
 
       justifyContent: "center",
 
-
-
-
-
-
-
       gap:
-
-
 
         window.innerWidth < 768
 
-
-
           ? "12px"
-
-
 
           : "22px",
 
-
-
-
-
-
-
       marginBottom: "18px",
-
-
 
     }}
 
-
-
   >
-
-
-
-
-
-
 
     <div
 
-
-
       style={{
-
-
 
         display: "flex",
 
-
-
-
-
-
-
         alignItems: "center",
-
-
-
-
-
-
 
         gap: "6px",
 
-
-
-
-
-
-
         color: "var(--season-muted, #374151)",
-
-
-
-
-
-
 
         fontWeight: "600",
 
-
-
-
-
-
-
         fontSize: "12px",
-
-
 
       }}
 
-
-
     >
-
-
-
-
-
-
 
       <FaTruck color="var(--season-primary, #4B2E83)" />
 
-
-
-
-
-
-
       Livraison rapide
-
-
-
-
-
-
 
     </div>
 
-
-
-
-
-
-
     <div
-
-
 
       style={{
 
-
-
         display: "flex",
-
-
-
-
-
-
 
         alignItems: "center",
 
-
-
-
-
-
-
         gap: "6px",
-
-
-
-
-
-
 
         color: "var(--season-muted, #374151)",
 
-
-
-
-
-
-
         fontWeight: "600",
-
-
-
-
-
-
 
         fontSize: "12px",
 
-
-
       }}
 
-
-
     >
-
-
-
-
-
-
 
       <FaLock color="var(--season-primary, #4B2E83)" />
 
-
-
-
-
-
-
       Paiement sécurisé
 
-
-
-
-
-
-
     </div>
-
-
-
-
-
-
 
     <div
 
-
-
       style={{
-
-
 
         display: "flex",
 
-
-
-
-
-
-
         alignItems: "center",
-
-
-
-
-
-
 
         gap: "6px",
 
-
-
-
-
-
-
         color: "var(--season-muted, #374151)",
-
-
-
-
-
-
 
         fontWeight: "600",
 
-
-
-
-
-
-
         fontSize: "12px",
-
-
 
       }}
 
-
-
     >
-
-
-
-
-
-
 
       <FaHeadset color="var(--season-primary, #4B2E83)" />
 
-
-
-
-
-
-
       Assistance 7j/7
 
-
-
-
-
-
-
     </div>
-
-
-
-
-
-
 
   </div>
 
-
-
-
-
-
-
   {/* LIGNE */}
-
-
-
-
-
-
 
   <div
 
-
-
     style={{
-
-
 
       height: "1px",
 
-
-
-
-
-
-
       background: "var(--season-border, #E5E7EB)",
-
-
-
-
-
-
 
       marginBottom: "14px",
 
-
-
     }}
-
-
 
   />
 
-
-
-
-
-
-
   {/* COPYRIGHT */}
-
-
-
-
-
-
 
   <p
 
-
-
     style={{
-
-
 
       margin: 0,
 
-
-
-
-
-
-
       textAlign: "center",
-
-
-
-
-
-
 
       color: "var(--season-muted, #9CA3AF)",
 
-
-
-
-
-
-
       fontSize: "11px",
-
-
-
-
-
-
 
       lineHeight: "18px",
 
-
-
     }}
-
-
 
   >
 
-
-
     © {new Date().getFullYear()}{" "}
-
-
 
     <b translate="no">
 
-
-
       KONAN SHOPPING CAMEROUN
-
-
 
     </b>
 
-
-
-
-
-
-
     <br />
-
-
-
-
-
-
 
     Tous droits réservés.
 
-
-
   </p>
-
-
-
-
-
-
 
 </div>
 
-
-
-
-
-
-
     </div>
-
-
-
-
-
-
 
   );
 
-
-
-
-
-
-
 }
-
-
-
-
-
-
 
 export default Account;

@@ -117,6 +117,82 @@ const mergeGuestCartIntoAccount = (userId, guestId) => {
 
   window.dispatchEvent(new Event("cartUpdated"));
 };
+
+// Rattache au compte les commandes invitées dont les preuves sont conservées
+// uniquement dans sessionStorage. L'identité est toujours déterminée par le
+// cookie HttpOnly vérifié par le serveur, jamais par un userId envoyé ici.
+const claimGuestOrdersAfterRegistration = async (guestId, expectedUserId) => {
+  if (!guestId || !expectedUserId) return { claimed: 0, remaining: 0 };
+
+  const storageKey = `konan_guest_order_claims_${guestId}`;
+  let claims = [];
+
+  try {
+    const parsed = JSON.parse(sessionStorage.getItem(storageKey) || "[]");
+    claims = Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return { claimed: 0, remaining: 0 };
+  }
+
+  if (!claims.length) return { claimed: 0, remaining: 0 };
+
+  // Vérifie d'abord que le cookie HttpOnly posé par /register est bien actif.
+  const sessionResponse = await api.get("/auth/session", {
+    headers: { "Cache-Control": "no-cache" },
+  });
+  const session = sessionResponse?.data;
+
+  const authenticatedUserId = String(session?.user?._id || "").trim();
+  if (
+    session?.authenticated !== true ||
+    session?.type !== "user" ||
+    !authenticatedUserId ||
+    authenticatedUserId !== String(expectedUserId)
+  ) {
+    throw new Error("Session utilisateur non confirmée.");
+  }
+
+  let claimed = 0;
+  const remaining = [];
+
+  for (const entry of claims) {
+    const claimToken =
+      typeof entry?.claimToken === "string" ? entry.claimToken.trim() : "";
+
+    if (!/^[a-f0-9]{64}$/i.test(claimToken)) {
+      // Ne conserve pas de donnée locale mal formée.
+      continue;
+    }
+
+    try {
+      const response = await api.post("/orders/claim", { claimToken });
+      if (response?.status >= 200 && response?.status < 300 &&
+          response?.data?.success !== false) {
+        claimed += 1;
+      } else {
+        remaining.push(entry);
+      }
+    } catch (claimError) {
+      // Une commande qui n'a pas pu être rattachée reste disponible pour
+      // une nouvelle tentative lors d'une prochaine connexion/inscription.
+      remaining.push(entry);
+      console.warn("Rattachement d'une commande invité impossible :", claimError?.response?.status || claimError?.code || "ERREUR");
+    }
+  }
+
+  try {
+    if (remaining.length) {
+      sessionStorage.setItem(storageKey, JSON.stringify(remaining.slice(-30)));
+    } else {
+      sessionStorage.removeItem(storageKey);
+    }
+  } catch (storageError) {
+    console.warn("Impossible de mettre à jour les preuves de commandes invitées :", storageError);
+  }
+
+  return { claimed, remaining: remaining.length };
+};
+
 function Register() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -227,6 +303,31 @@ function Register() {
         // La création du compte reste valide si le stockage du panier échoue.
         // Les clés invitées sont conservées si la fusion n'a pas abouti.
         console.warn("La fusion du panier invité a échoué :", cartError);
+      }
+
+      // Après confirmation du cookie HttpOnly par /auth/session, rattache
+      // chaque commande invitée (paiement à la livraison ou Monetbil) au compte.
+      // Un échec de rattachement ne doit jamais annuler la création du compte.
+      try {
+        const claimResult = await claimGuestOrdersAfterRegistration(
+          guestId,
+          userData._id
+        );
+        if (claimResult.claimed > 0) {
+          toast.success(
+            claimResult.claimed === 1
+              ? "Votre ancienne commande a été rattachée à votre compte."
+              : `${claimResult.claimed} anciennes commandes ont été rattachées à votre compte.`
+          );
+        }
+        if (claimResult.remaining > 0) {
+          console.warn(
+            `${claimResult.remaining} commande(s) invitée(s) restent à rattacher.`
+          );
+        }
+      } catch (claimError) {
+        // Les jetons non traités restent dans sessionStorage pour réessai.
+        console.warn("Le rattachement des commandes invitées sera réessayé :", claimError?.message || claimError);
       }
 
       toast.success("Compte créé avec succès 🚀");

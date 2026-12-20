@@ -748,7 +748,11 @@ const corsOptions = {
   },
   credentials: true,
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-  allowedHeaders: ["Content-Type", "X-Requested-With"],
+  allowedHeaders: [
+  "Content-Type",
+  "X-Requested-With",
+  "X-Payment-Access-Token",
+],
 };
 
 const io = new Server(server, {
@@ -882,6 +886,8 @@ const CSRF_SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const CSRF_EXTERNAL_PATHS = new Set([
   "/telegram/webhook",
   "/api/payment/notify",
+  // NGINX retire le préfixe /api avant de transmettre la requête à Express.
+  "/payment/notify",
   "/api/tiktok/callback",
 ]);
 
@@ -1018,6 +1024,12 @@ function securityGate(req, res, next) {
     return requireUser(req, res, next);
   }
 
+  // Rattachement d'une commande invitée : session client obligatoire.
+  // Le compte cible provient exclusivement du cookie HttpOnly vérifié.
+  if (pathName === "/orders/claim" && method === "POST") {
+    return requireUser(req, res, next);
+  }
+
   // Routes publiques nécessaires au fonctionnement de la boutique.
   const publicExact = new Set([
     "/",
@@ -1063,15 +1075,24 @@ function securityGate(req, res, next) {
   if (pathName.startsWith("/feed") || pathName.startsWith("/sitemap")) return next();
   if (pathName === "/uploads" || pathName.startsWith("/uploads/")) return next();
 
-  // Webhooks externes: ils doivent être protégés par leur propre signature/secret.
+  // Webhooks externes : ils doivent être protégés par leur propre signature/secret.
+  // NGINX retire /api : Express reçoit donc /payment/notify pour l'URL publique
+  // /api/payment/notify. Les deux formes restent acceptées pour compatibilité.
   if (
     pathName === "/telegram/webhook" ||
     pathName === "/api/payment/notify" ||
+    pathName === "/payment/notify" ||
     pathName === "/api/tiktok/callback"
   ) return next();
 
-  // Routeurs montés séparément : on verrouille explicitement les opérations sensibles.
-  if (pathName === "/api/payment/create" || pathName === "/api/payment/notify") {
+  // Routeur Monetbil : conserver les exceptions existantes et accepter le chemin
+  // réellement transmis par NGINX, sans élargir l'accès aux autres routes.
+  if (
+    pathName === "/api/payment/create" ||
+    pathName === "/api/payment/notify" ||
+    pathName === "/payment/create" ||
+    pathName === "/payment/notify"
+  ) {
     return next();
   }
 
@@ -1457,7 +1478,12 @@ app.post("/auth/logout", (req, res) => {
 
 app.use(securityGate);
 
+// Compatibilité avec le rewrite NGINX actuel :
+// /api/payment/* devient /payment/* avant d'arriver dans Express.
+// On conserve aussi le montage historique /api/payment pour ne pas casser
+// les appels directs ou les environnements sans ce rewrite.
 app.use("/api/payment", paymentRoutes);
+app.use("/payment", paymentRoutes);
 app.use("/api/community", communityRoutes);
 
 const cloudinary =
@@ -3026,8 +3052,14 @@ app.post("/orders", orderCreationLimiter, async (req, res) => {
     }
 
     // ======================================================
-    // 📦 CRÉER LA COMMANDE
+    // 🔐 PREUVE DE RATTACHEMENT — COMMANDES INVITÉES
+    // Le jeton brut ne sera jamais enregistré en base.
+    // Il sera renvoyé une seule fois au navigateur après création.
     // ======================================================
+
+    const guestClaimToken = safeUserId
+      ? null
+      : crypto.randomBytes(32).toString("hex");
 
 const order = new Order({
 
@@ -3039,6 +3071,14 @@ const order = new Order({
 
   userId:
     safeUserId,
+
+  // Hash SHA-256 de la preuve à usage unique pour une commande invitée.
+  ...(guestClaimToken ? {
+    receiptTokenHash: crypto
+      .createHash("sha256")
+      .update(guestClaimToken)
+      .digest("hex"),
+  } : {}),
 
   phone,
 
@@ -3066,8 +3106,17 @@ const order = new Order({
 
 
   // ====================================================
-  // 💰 TOTAL
+  // 💰 DÉTAIL FINANCIER — CALCULÉ CÔTÉ SERVEUR
   // ====================================================
+
+  subtotal:
+    subtotalValue,
+
+  discount:
+    calculatedDiscount,
+
+  couponCode:
+    normalizedCouponCode,
 
   total:
     calculatedTotal,
@@ -3374,13 +3423,8 @@ ${Number(
 
 for (const item of order.items) {
 
-  console.log("BOT =", BOT_TOKEN);
 
-  console.log("CHAT =", CHAT_ID);
 
-  console.log(
-    `https://api.telegram.org/bot${BOT_TOKEN}/sendPhoto`
-  );
 
   console.log("IMAGE =", item.image);
 
@@ -3591,7 +3635,15 @@ console.log(
 
     }
 
-    res.json(order);
+    const orderResponse = order.toObject();
+
+    // La preuve brute est transmise uniquement à la création et uniquement
+    // pour une commande invitée. Elle n'est jamais stockée dans MongoDB.
+    if (guestClaimToken) {
+      orderResponse.claimToken = guestClaimToken;
+    }
+
+    res.json(orderResponse);
 
   } catch (err) {
 
@@ -3624,6 +3676,90 @@ app.put("/order-delivered/:id", async (req, res) => {
   if (!order) return res.status(404).json({ message: "Commande introuvable." });
   res.json(order);
 
+});
+
+// ======================================================
+// 🔐 RATTACHER UNE COMMANDE INVITÉE À UN COMPTE CLIENT
+// ======================================================
+// Le compte est déterminé par le cookie HttpOnly vérifié par securityGate.
+// Le navigateur ne peut pas choisir le userId cible.
+// Le jeton est consommé atomiquement et ne peut servir qu'une seule fois.
+
+const claimGuestOrderLimiter = rateLimit({
+  name: "claim-guest-order",
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+app.post("/orders/claim", claimGuestOrderLimiter, async (req, res) => {
+  try {
+    const authenticatedUserId = String(
+      req.user?.sub || req.user?.id || ""
+    );
+
+    if (!mongoose.Types.ObjectId.isValid(authenticatedUserId)) {
+      return res.status(401).json({
+        success: false,
+        message: "Session client invalide. Reconnectez-vous.",
+      });
+    }
+
+    const claimToken = typeof req.body?.claimToken === "string"
+      ? req.body.claimToken.trim()
+      : "";
+
+    if (!/^[a-f0-9]{64}$/i.test(claimToken)) {
+      return res.status(400).json({
+        success: false,
+        message: "Preuve de commande invalide.",
+      });
+    }
+
+    const claimTokenHash = crypto
+      .createHash("sha256")
+      .update(claimToken)
+      .digest("hex");
+
+    // Filtre userId:null + hash : empêche de réclamer une commande
+    // déjà rattachée à un autre compte ou dont le jeton a été consommé.
+    const claimedOrder = await Order.findOneAndUpdate(
+      {
+        receiptTokenHash: claimTokenHash,
+        userId: null,
+      },
+      {
+        $set: { userId: authenticatedUserId },
+        $unset: { receiptTokenHash: 1 },
+      },
+      { new: true, runValidators: true }
+    );
+
+    if (!claimedOrder) {
+      return res.status(404).json({
+        success: false,
+        message: "Commande introuvable, déjà rattachée ou preuve expirée.",
+      });
+    }
+
+    await User.findByIdAndUpdate(
+      authenticatedUserId,
+      { $addToSet: { orders: claimedOrder._id } }
+    );
+
+    return res.json({
+      success: true,
+      message: "Commande ajoutée à votre compte.",
+      orderId: claimedOrder._id,
+    });
+  } catch (error) {
+    console.error("GUEST ORDER CLAIM ERROR:", error?.message || error);
+    return res.status(500).json({
+      success: false,
+      message: "Impossible de rattacher cette commande pour le moment.",
+    });
+  }
 });
 
 // RECUPERER COMMANDES
