@@ -1,101 +1,156 @@
+
 import { Helmet } from "react-helmet-async";
 
 const SITE_URL = "https://konanshopping.com";
+const SITE_ORIGIN = new URL(SITE_URL).origin;
+
+// =========================================================
+// NORMALISATION DU TEXTE
+// =========================================================
+
+function normalizeText(value) {
+  if (typeof value !== "string") return "";
+
+  return value
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// =========================================================
+// VALIDATION ET NORMALISATION DES URL
+// =========================================================
+
+function getSafeUrl(value) {
+  if (typeof value !== "string" || !value.trim()) {
+    return null;
+  }
+
+  try {
+    const url = new URL(value.trim(), SITE_URL);
+
+    // HTTPS uniquement
+    if (url.protocol !== "https:") {
+      return null;
+    }
+
+    // Refuser les identifiants intégrés dans l'URL
+    if (url.username || url.password) {
+      return null;
+    }
+
+    // Les breadcrumbs doivent rester sur le domaine officiel
+    if (url.origin !== SITE_ORIGIN) {
+      return null;
+    }
+
+    // Supprimer les paramètres et ancres inutiles
+    url.search = "";
+    url.hash = "";
+
+    // Normaliser les chemins
+    if (url.pathname !== "/") {
+      url.pathname = url.pathname.replace(/\/+$/, "");
+    }
+
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+// =========================================================
+// IDENTIFIANT JSON-LD SÉCURISÉ
+// =========================================================
+
+function safeJsonLd(data) {
+  return JSON.stringify(data)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
+// =========================================================
+// SEO BREADCRUMB
+// =========================================================
 
 export default function SeoBreadcrumb({
   items = [],
   pageUrl = null,
 }) {
-  // =========================================================
-  // VALIDATION
-  // =========================================================
+  // =======================================================
+  // VALIDATION DES DONNÉES
+  // =======================================================
 
   if (!Array.isArray(items) || items.length === 0) {
     return null;
   }
 
-  // =========================================================
-  // NORMALISATION
-  // =========================================================
+  // =======================================================
+  // NORMALISATION DES ÉLÉMENTS
+  // =======================================================
 
   const normalizedItems = items
     .filter(
       (item) =>
         item &&
         typeof item === "object" &&
-        typeof item.name === "string" &&
-        item.name.trim().length > 0
+        !Array.isArray(item)
     )
     .map((item) => {
-      const name = item.name.trim();
+      const name = normalizeText(item.name);
 
-      let url = item.url;
-
-      if (typeof url === "string" && url.trim()) {
-        url = url.trim();
-
-        // URL relative → URL absolue
-        if (url.startsWith("/")) {
-          url = `${SITE_URL}${url}`;
-        }
-      } else {
-        url = undefined;
-      }
+      if (!name) return null;
 
       return {
         name,
-        url,
+        url: getSafeUrl(item.url),
       };
-    });
+    })
+    .filter(Boolean);
 
-  // =========================================================
+  // =======================================================
   // SUPPRESSION DES DOUBLONS
-  // =========================================================
+  // =======================================================
 
   const uniqueItems = normalizedItems.filter(
     (item, index, array) =>
-      index ===
       array.findIndex(
         (current) =>
           current.name === item.name &&
           current.url === item.url
-      )
+      ) === index
   );
 
   if (uniqueItems.length === 0) {
     return null;
   }
 
-  // =========================================================
-  // URL DE LA PAGE
-  // =========================================================
+  // =======================================================
+  // URL CANONIQUE DE LA PAGE
+  // =======================================================
 
-  let canonicalPageUrl = pageUrl;
+  const requestedPageUrl = getSafeUrl(pageUrl);
 
-  if (
-    typeof canonicalPageUrl !== "string" ||
-    !canonicalPageUrl.trim()
-  ) {
-    canonicalPageUrl =
-      uniqueItems[uniqueItems.length - 1]?.url ||
-      SITE_URL;
-  }
+  const lastItemUrl =
+    uniqueItems[uniqueItems.length - 1]?.url;
 
-  if (canonicalPageUrl.startsWith("/")) {
-    canonicalPageUrl = `${SITE_URL}${canonicalPageUrl}`;
-  }
+  const canonicalPageUrl =
+    requestedPageUrl ||
+    lastItemUrl ||
+    SITE_URL + "/";
 
-  canonicalPageUrl = canonicalPageUrl.replace(/\/$/, "");
-
-  // =========================================================
+  // =======================================================
   // IDENTIFIANT UNIQUE DU BREADCRUMB
-  // =========================================================
+  // =======================================================
 
-  const breadcrumbId = `${canonicalPageUrl}/#breadcrumb`;
+  const breadcrumbId =
+    `${canonicalPageUrl}#breadcrumb`;
 
-  // =========================================================
-  // SCHEMA.ORG
-  // =========================================================
+  // =======================================================
+  // DONNÉES STRUCTURÉES SCHEMA.ORG
+  // =======================================================
 
   const breadcrumbSchema = {
     "@context": "https://schema.org",
@@ -121,18 +176,27 @@ export default function SeoBreadcrumb({
     ),
   };
 
-  // =========================================================
-  // RENDU
-  // =========================================================
+  // =======================================================
+  // GÉNÉRATION JSON-LD
+  // =======================================================
+
+  const breadcrumbJson = safeJsonLd(
+    breadcrumbSchema
+  );
+
+  // =======================================================
+  // RENDU SEO
+  // =======================================================
 
   return (
     <Helmet>
       <script
         type="application/ld+json"
         key={`konan-shopping-breadcrumb-${canonicalPageUrl}`}
-      >
-        {JSON.stringify(breadcrumbSchema)}
-      </script>
+        dangerouslySetInnerHTML={{
+          __html: breadcrumbJson,
+        }}
+      />
     </Helmet>
   );
 }

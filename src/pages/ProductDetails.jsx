@@ -11,8 +11,6 @@ import {
 
 import axios from "axios";
 
-import { Helmet } from "react-helmet-async";
-
 import {
   useNavigate,
 } from "react-router-dom";
@@ -64,13 +62,29 @@ import { FaTrophy } from "react-icons/fa";
 
 import SeoProduct from "../components/SeoProduct";
 
-import SeoMeta from "../components/SeoMeta";
 
 import SeoBreadcrumb from "../components/SeoBreadcrumb";
 
 
 const API_BASE_URL = "https://konanshopping.com";
 const API_TIMEOUT = 15000;
+
+// Conversion indicative de l'affichage uniquement. Les montants métier restent en XAF.
+const COUNTRY_CURRENCY = {
+  CM:"XAF", FR:"EUR", BE:"EUR", DE:"EUR", ES:"EUR", IT:"EUR", PT:"EUR", NL:"EUR", AT:"EUR", IE:"EUR", FI:"EUR", GR:"EUR", LU:"EUR", CY:"EUR", MT:"EUR",
+  US:"USD", CA:"CAD", GB:"GBP", CH:"CHF", AU:"AUD", NZ:"NZD", JP:"JPY", CN:"CNY", IN:"INR", NG:"NGN", GH:"GHS", ZA:"ZAR", KE:"KES", UG:"UGX", TZ:"TZS", RW:"RWF",
+  SN:"XOF", CI:"XOF", BF:"XOF", ML:"XOF", NE:"XOF", TG:"XOF", BJ:"XOF", GA:"XAF", CG:"XAF", TD:"XAF", CF:"XAF", GQ:"XAF", AO:"AOA", MA:"MAD", DZ:"DZD", TN:"TND", EG:"EGP", AE:"AED", SA:"SAR", TR:"TRY", BR:"BRL", MX:"MXN"
+};
+const XAF_PER_EUR = 655.957;
+const formatVisitorPrice = (amount, currency, eurRates) => {
+  const value = Number(amount);
+  if (!Number.isFinite(value) || value < 0 || !currency || currency === "XAF") return "";
+  const rate = currency === "EUR" ? 1 : eurRates?.[currency];
+  if (!Number.isFinite(rate) || rate <= 0) return "";
+  try {
+    return new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: ["JPY","KRW","XOF"].includes(currency) ? 0 : 2 }).format((value / XAF_PER_EUR) * rate);
+  } catch { return ""; }
+};
 
 const MAX_PRODUCT_ID_LENGTH = 24;
 
@@ -206,6 +220,46 @@ const navigate = useNavigate();
 // Notifications professionnelles locales : aucune modification des API métier.
 const [notification, setNotification] = useState(null);
 const notificationTimer = useRef(null);
+
+// Détection pays + taux de change : utilisés exclusivement pour le rendu visuel.
+const [visitorCurrency, setVisitorCurrency] = useState("XAF");
+const [visitorRates, setVisitorRates] = useState(null);
+const [currencyReady, setCurrencyReady] = useState(false);
+
+useEffect(() => {
+  const controller = new AbortController();
+  const loadVisitorCurrency = async () => {
+    try {
+      const geoResponse = await fetch("https://ipapi.co/json/", { signal: controller.signal, headers: { Accept: "application/json" } });
+      if (!geoResponse.ok) throw new Error("Géolocalisation indisponible");
+      const geo = await geoResponse.json();
+      const country = String(geo?.country_code || "").toUpperCase();
+      const currency = COUNTRY_CURRENCY[country] || "XAF";
+      if (currency === "XAF" || currency === "XOF") {
+        if (!controller.signal.aborted) { setVisitorCurrency(currency); setCurrencyReady(true); }
+        return;
+      }
+      const ratesResponse = await fetch("https://api.frankfurter.app/latest?from=EUR", { signal: controller.signal, headers: { Accept: "application/json" } });
+      if (!ratesResponse.ok) throw new Error("Taux de change indisponibles");
+      const ratesData = await ratesResponse.json();
+      if (!controller.signal.aborted && Number.isFinite(ratesData?.rates?.[currency])) {
+        setVisitorRates(ratesData.rates);
+        setVisitorCurrency(currency);
+      }
+    } catch (error) {
+      if (error?.name !== "AbortError") console.warn("Conversion locale indisponible : affichage conservé en FCFA.");
+    } finally {
+      if (!controller.signal.aborted) setCurrencyReady(true);
+    }
+  };
+  loadVisitorCurrency();
+  return () => controller.abort();
+}, []);
+
+const getVisitorPriceLabel = (amount) => {
+  if (!currencyReady || visitorCurrency === "XAF") return "";
+  return formatVisitorPrice(amount, visitorCurrency, visitorRates);
+};
 
 const notify = (message, type = "success") => {
   if (notificationTimer.current) window.clearTimeout(notificationTimer.current);
@@ -652,7 +706,7 @@ if (!product)
     </>
   );
 
-    const productUrl = `https://konanshopping.com/product/${product._id}`;
+    const productUrl = `https://konanshopping.com/product/${encodeURIComponent(String(product._id || ""))}`;
 
 // Identité locale utilisée uniquement pour afficher les actions de réponse.
 // Les autorisations réelles doivent toujours rester vérifiées par le backend.
@@ -663,15 +717,24 @@ const productImage =
   (Array.isArray(product?.images) ? product.images[0] : "") ||
   "/logo.jpg";
 
+// Seules les notes réelles et valides sont utilisées pour le SEO.
+// Aucun avis n'est créé artificiellement lorsqu'un produit n'en possède pas.
+const validProductReviews = Array.isArray(product?.reviews)
+  ? product.reviews.filter((review) => {
+      const value = Number(review?.rating);
+      return Number.isFinite(value) && value >= 1 && value <= 5;
+    })
+  : [];
+
 const pageAverageRating =
-  product.reviews?.length > 0
+  validProductReviews.length > 0
     ? (
-        product.reviews.reduce(
-          (t, r) => t + r.rating,
+        validProductReviews.reduce(
+          (total, review) => total + Number(review.rating),
           0
-        ) / product.reviews.length
+        ) / validProductReviews.length
       ).toFixed(1)
-    : "5";
+    : 0;
 const fullProductDescription = getProductDescription(product);
 const descriptionLimit = mobile ? 175 : 300;
 const displayedProductDescription =
@@ -1449,19 +1512,18 @@ return (
 )}
 
 <SeoProduct
-  product={product}
+  product={{
+    ...product,
+    // La description réellement affichée sur la fiche est aussi fournie
+    // aux métadonnées si le produit ne possède pas de description propre.
+    description:
+      typeof product.description === "string" && product.description.trim()
+        ? product.description
+        : fullProductDescription,
+  }}
   productUrl={productUrl}
   productImage={productImage}
   averageRating={pageAverageRating}
-/>
-
-<SeoMeta
-  title={`${product.name} - Acheter au Cameroun | KONAN SHOPPING`}
-  description={`${product.name} disponible chez KONAN SHOPPING Cameroun. Livraison rapide, paiement à la livraison, meilleur prix au Cameroun.`}
-  image={productImage}
-  url={productUrl}
-  type="product"
-  keywords={`${product.name}, Cameroun, Yaoundé, Douala, boutique en ligne, KONAN SHOPPING, livraison, achat`}
 />
 
  <SeoBreadcrumb
@@ -1924,6 +1986,12 @@ Basé sur {product.reviews?.length || 0} avis
     >
       {product.price} FCFA
     </h2>
+
+    {getVisitorPriceLabel(product.price) && (
+      <span style={{ color: "#0f766e", fontSize: mobile ? "13px" : "15px", fontWeight: "800" }}>
+        ≈ {getVisitorPriceLabel(product.price)}
+      </span>
+    )}
 
     {displayReferencePrice &&
       displayReferencePrice > Number(product.price) && (
@@ -3967,6 +4035,9 @@ wordBreak: "break-word",
 >
 {item.price} FCFA
 </h2>
+{getVisitorPriceLabel(item.price) && (
+  <div style={{ color: "#0f766e", fontSize: "12px", fontWeight: "700", marginTop: "-8px", marginBottom: "10px" }}>≈ {getVisitorPriceLabel(item.price)}</div>
+)}
 
 <button
 
@@ -4372,11 +4443,11 @@ const badgeStyle = {
 
 background: "color-mix(in srgb, var(--season-primary, #2563eb) 8%, white)",
 
-padding: window.innerWidth <= 768 ? "7px 10px" : "8px 12px",
+padding: typeof window !== "undefined" && window.innerWidth <= 768 ? "7px 10px" : "8px 12px",
 
 borderRadius: "12px",
 
-fontSize: window.innerWidth <= 768 ? "11px" : "12px",
+fontSize: typeof window !== "undefined" && window.innerWidth <= 768 ? "11px" : "12px",
 
 fontWeight: "700",
 
@@ -4400,7 +4471,7 @@ width: "100%",
 
 boxSizing: "border-box",
 
-padding: window.innerWidth <= 768 ? "14px 16px" : "15px 18px",
+padding: typeof window !== "undefined" && window.innerWidth <= 768 ? "14px 16px" : "15px 18px",
 
 borderRadius: "18px",
 
@@ -4409,7 +4480,7 @@ border:
 
 marginTop: "14px",
 
-fontSize: window.innerWidth <= 768 ? "16px" : "14px",
+fontSize: typeof window !== "undefined" && window.innerWidth <= 768 ? "16px" : "14px",
 
 fontWeight: "500",
 

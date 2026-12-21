@@ -1,20 +1,22 @@
-
 <!doctype html>
-<html lang="fr">
+<html lang="fr-CM">
   <head>
     <meta charset="UTF-8" />
 
-    <!-- RESPONSIVE + COMPATIBILITÉ MOBILE ET iOS -->
+    <!-- AFFICHAGE RESPONSIVE : MOBILE, iOS ET DESKTOP -->
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
-
     <meta name="theme-color" content="#2563EB" />
     <meta name="color-scheme" content="light" />
     <meta name="format-detection" content="telephone=no" />
+    <meta
+      name="referrer"
+      content="strict-origin-when-cross-origin"
+    />
 
-    <!-- INSTALLATION PWA / iOS -->
+    <!-- COMPATIBILITÉ PWA / iOS -->
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta
@@ -26,112 +28,155 @@
       content="Konan Shopping"
     />
 
-    <!-- SEO -->
-    <title>KONAN SHOPPING CAMEROUN | Boutique en ligne fiable</title>
-
+    <!-- SEO PRINCIPAL : VERSION FRANÇAISE DU SITE -->
+    <title>KONAN SHOPPING CAMEROUN | Boutique en ligne et magasin à Yaoundé</title>
     <meta
       name="description"
-      content="Konan Shopping Cameroun est votre boutique en ligne de confiance. Achetez des vêtements, chaussures, téléphones, accessoires, électroménager et bien plus avec une livraison rapide partout au Cameroun."
+      content="KONAN SHOPPING CAMEROUN : découvrez vêtements, chaussures, téléphones, accessoires, électroménager et bien plus. Commandez en ligne avec livraison partout au Cameroun ou rendez-vous dans notre boutique à Odza, Carrefour Borne 10 à Yaoundé."
     />
-
+    <meta name="author" content="KONAN SHOPPING CAMEROUN" />
     <meta
-      name="keywords"
-      content="Konan Shopping, Cameroun, boutique en ligne, Yaoundé, Douala, vêtements, chaussures, téléphones, électronique, livraison Cameroun, achat en ligne"
+      name="robots"
+      content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
+    />
+    <meta
+      name="googlebot"
+      content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
     />
 
-    <meta name="author" content="Konan Shopping Cameroun" />
-    <meta name="robots" content="index, follow" />
-
-    <!-- ICÔNES -->
-    <link rel="icon" href="/favicon.ico" />
+    <!-- ICÔNES DU SITE -->
+    <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 
-    <!-- CANONICAL -->
-    <link
-      rel="canonical"
-      href="https://konanshopping.com/"
-    />
+    <!-- URL CANONIQUE DE LA PAGE D'ACCUEIL -->
+    <link rel="canonical" href="https://konanshopping.com/" />
 
-    <!-- OPEN GRAPH : FACEBOOK, WHATSAPP, ETC. -->
+    <!-- CONNEXIONS ANTICIPÉES AUX RESSOURCES EXTERNES -->
+    <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin />
+    <link rel="preconnect" href="https://fr.monetbil.com" crossorigin />
+
+    <!-- OPEN GRAPH : PARTAGE FACEBOOK, WHATSAPP ET AUTRES PLATEFORMES -->
     <meta property="og:type" content="website" />
+    <meta property="og:locale" content="fr_CM" />
+    <meta property="og:site_name" content="KONAN SHOPPING CAMEROUN" />
     <meta
       property="og:title"
-      content="KONAN SHOPPING CAMEROUN"
+      content="KONAN SHOPPING CAMEROUN | Boutique en ligne et magasin à Yaoundé"
     />
     <meta
       property="og:description"
-      content="Votre boutique en ligne fiable au Cameroun."
+      content="Commandez vos articles en ligne avec livraison partout au Cameroun ou visitez notre boutique à Odza, Carrefour Borne 10 à Yaoundé."
     />
+    <meta property="og:url" content="https://konanshopping.com/" />
     <meta
       property="og:image"
       content="https://konanshopping.com/logo.jpg"
     />
     <meta
-      property="og:url"
-      content="https://konanshopping.com/"
+      property="og:image:secure_url"
+      content="https://konanshopping.com/logo.jpg"
     />
     <meta
-      property="og:site_name"
-      content="Konan Shopping Cameroun"
+      property="og:image:alt"
+      content="KONAN SHOPPING CAMEROUN - Boutique en ligne et physique"
     />
-    <meta property="og:locale" content="fr_CM" />
 
     <!-- TWITTER / X -->
-    <meta
-      name="twitter:card"
-      content="summary_large_image"
-    />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta
       name="twitter:title"
-      content="KONAN SHOPPING CAMEROUN"
+      content="KONAN SHOPPING CAMEROUN | Boutique en ligne et magasin à Yaoundé"
     />
     <meta
       name="twitter:description"
-      content="Découvrez des milliers de produits avec une livraison rapide partout au Cameroun."
+      content="Découvrez vêtements, chaussures, téléphones, accessoires et bien plus. Commandez en ligne avec livraison partout au Cameroun ou visitez notre boutique à Yaoundé."
     />
     <meta
       name="twitter:image"
       content="https://konanshopping.com/logo.jpg"
     />
+    <meta
+      name="twitter:image:alt"
+      content="KONAN SHOPPING CAMEROUN - Boutique en ligne et physique"
+    />
 
-    <!-- FONT AWESOME -->
+    <!-- FONT AWESOME : FEUILLE DE STYLE EXISTANTE CONSERVÉE -->
     <link
       rel="stylesheet"
       href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"
     />
 
-    <!-- DONNÉES STRUCTURÉES SCHEMA.ORG -->
+    <!-- DONNÉES STRUCTURÉES : ENTITÉS DE LA MARQUE ET DE SES DEUX ACTIVITÉS -->
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "Store",
-        "name": "Konan Shopping Cameroun",
-        "url": "https://konanshopping.com",
-        "logo": "https://konanshopping.com/logo.jpg",
-        "image": "https://konanshopping.com/logo.jpg",
-        "description": "Boutique en ligne fiable au Cameroun.",
-        "priceRange": "$$",
-        "address": {
-          "@type": "PostalAddress",
-          "addressCountry": "CM"
-        }
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://konanshopping.com/#organization",
+            "name": "KONAN SHOPPING CAMEROUN",
+            "url": "https://konanshopping.com/",
+            "logo": {
+              "@type": "ImageObject",
+              "url": "https://konanshopping.com/logo.jpg"
+            }
+          },
+          {
+            "@type": "OnlineStore",
+            "@id": "https://konanshopping.com/#online-store",
+            "name": "KONAN SHOPPING CAMEROUN",
+            "url": "https://konanshopping.com/",
+            "description": "Boutique en ligne proposant vêtements, chaussures, téléphones, accessoires, électroménager et d'autres produits, avec livraison partout au Cameroun.",
+            "image": "https://konanshopping.com/logo.jpg",
+            "currenciesAccepted": "XAF",
+            "areaServed": {
+              "@type": "Country",
+              "name": "Cameroun"
+            },
+            "parentOrganization": {
+              "@id": "https://konanshopping.com/#organization"
+            }
+          },
+          {
+            "@type": "Store",
+            "@id": "https://konanshopping.com/#physical-store",
+            "name": "KONAN SHOPPING CAMEROUN - Boutique physique",
+            "url": "https://konanshopping.com/",
+            "image": "https://konanshopping.com/logo.jpg",
+            "address": {
+              "@type": "PostalAddress",
+              "streetAddress": "Odza, Carrefour Borne 10",
+              "addressLocality": "Yaoundé",
+              "addressRegion": "Centre",
+              "addressCountry": "CM"
+            },
+            "parentOrganization": {
+              "@id": "https://konanshopping.com/#organization"
+            }
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://konanshopping.com/#website",
+            "url": "https://konanshopping.com/",
+            "name": "KONAN SHOPPING CAMEROUN",
+            "inLanguage": "fr-CM",
+            "publisher": {
+              "@id": "https://konanshopping.com/#organization"
+            }
+          }
+        ]
       }
     </script>
   </head>
 
   <body>
-    <!-- APPLICATION REACT -->
+    <!-- APPLICATION REACT : POINT D'ENTRÉE EXISTANT CONSERVÉ -->
     <div id="root"></div>
 
-    <script
-      type="module"
-      src="/src/main.jsx"
-    ></script>
+    <script type="module" src="/src/main.jsx"></script>
 
-    <!-- MONETBIL : INTÉGRATION EXISTANTE CONSERVÉE -->
-    <script
-      src="https://fr.monetbil.com/widget/v2/monetbil.min.js"
-    ></script>
+    <!-- MONETBIL : INTÉGRATION DE PAIEMENT EXISTANTE CONSERVÉE -->
+    <script src="https://fr.monetbil.com/widget/v2/monetbil.min.js"></script>
   </body>
 </html>

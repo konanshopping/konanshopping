@@ -1,5 +1,39 @@
+
+# ==========================================
+# KONAN SHOPPING CAMEROUN
+# ROBOTS.TXT
+# SEO GOOGLE - BING - IA
+# ==========================================
+
 User-agent: *
 Allow: /
+
+# ChatGPT - Recherche IA
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+# Claude - Recherche IA
+User-agent: Claude-SearchBot
+Allow: /
+
+# Perplexity - Recherche IA
+User-agent: PerplexityBot
+Allow: /
+
+# Google
+User-agent: Googlebot
+Allow: /
+
+# Bing
+User-agent: Bingbot
+Allow: /
+
+# ==========================================
+# SITEMAPS
+# ==========================================
 
 Sitemap: https://konanshopping.com/sitemap.xml
 Sitemap: https://konanshopping.com/api/product-sitemap.xml

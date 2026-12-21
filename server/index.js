@@ -2458,14 +2458,23 @@ app.get("/product-sitemap.xml", async (req, res) => {
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">`;
 
     products.forEach((product) => {
-      const lastmod = product.updatedAt
-        ? new Date(product.updatedAt).toISOString()
-        : new Date().toISOString();
+      // Les identifiants MongoDB sont utilisés dans les URL canoniques.
+      // On ne fabrique pas de date de modification si elle n'existe pas.
+      const productId = String(product?._id || "");
+      if (!/^[a-f0-9]{24}$/i.test(productId)) return;
+
+      const parsedUpdatedAt = product.updatedAt
+        ? new Date(product.updatedAt)
+        : null;
+      const lastmod =
+        parsedUpdatedAt && !Number.isNaN(parsedUpdatedAt.getTime())
+          ? `<lastmod>${parsedUpdatedAt.toISOString()}</lastmod>`
+          : "";
 
       sitemap += `
   <url>
-    <loc>https://konanshopping.com/product/${product._id}</loc>
-    <lastmod>${lastmod}</lastmod>
+    <loc>https://konanshopping.com/product/${productId}</loc>
+    ${lastmod}
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>`;
@@ -2476,7 +2485,11 @@ app.get("/product-sitemap.xml", async (req, res) => {
 
     res
       .status(200)
-      .set("Content-Type", "application/xml; charset=UTF-8")
+      .set({
+        "Content-Type": "application/xml; charset=UTF-8",
+        "Cache-Control": "public, max-age=3600, s-maxage=3600",
+        "X-Content-Type-Options": "nosniff",
+      })
       .send(sitemap);
 
   } catch (err) {
@@ -2484,7 +2497,11 @@ app.get("/product-sitemap.xml", async (req, res) => {
 
     res
       .status(500)
-      .set("Content-Type", "application/xml; charset=UTF-8")
+      .set({
+        "Content-Type": "application/xml; charset=UTF-8",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+      })
       .send(`<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 </urlset>`);
@@ -9339,21 +9356,9 @@ app.use((req, res) => {
   });
 });
 
-app.use((err, req, res, next) => {
-  console.error("❌ ERREUR SERVEUR INTERNE :", err);
-
-  if (res.headersSent) {
-    return next(err);
-  }
-
-  return res.status(500).json({
-    success: false,
-    message: "Une erreur interne est survenue.",
-  });
-});
-
 // ======================================================
-// 🔐 ERREURS MULTER — ne jamais exposer les détails internes
+// 🔐 ERREURS MULTER — traiter les erreurs d'upload avant
+// le gestionnaire générique, sans exposer les détails internes.
 // ======================================================
 
 app.use((err, req, res, next) => {
@@ -9385,6 +9390,21 @@ app.use((err, req, res, next) => {
   }
 
   return next(err);
+});
+
+// Gestionnaire générique placé après Multer pour préserver les réponses
+// 400/413 spécifiques aux erreurs de téléversement.
+app.use((err, req, res, next) => {
+  console.error("❌ ERREUR SERVEUR INTERNE :", err);
+
+  if (res.headersSent) {
+    return next(err);
+  }
+
+  return res.status(500).json({
+    success: false,
+    message: "Une erreur interne est survenue.",
+  });
 });
 
 // =========================

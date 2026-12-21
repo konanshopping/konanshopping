@@ -1,8 +1,105 @@
+
 import { Helmet } from "react-helmet-async";
 
+// =========================================================
+// CONFIGURATION SEO
+// =========================================================
+
 const SITE_URL = "https://konanshopping.com";
+const SITE_ORIGIN = new URL(SITE_URL).origin;
+
 const SITE_NAME = "KONAN SHOPPING";
 const DEFAULT_IMAGE = `${SITE_URL}/logo.jpg`;
+
+const DEFAULT_TITLE =
+  `${SITE_NAME} | Boutique en ligne au Cameroun`;
+
+const DEFAULT_DESCRIPTION =
+  "KONAN SHOPPING est une boutique en ligne au Cameroun proposant une large sélection de produits, avec livraison dans plusieurs villes et paiement à la livraison.";
+
+// =========================================================
+// VALIDATION DES URL
+// =========================================================
+
+/**
+ * Convertit une URL en URL absolue HTTP ou HTTPS.
+ * Refuse les protocoles dangereux et les identifiants intégrés.
+ */
+function getSafeAbsoluteUrl(value, fallback, sameOrigin = false) {
+  if (typeof value !== "string" || !value.trim()) {
+    return fallback;
+  }
+
+  try {
+    const url = new URL(value.trim(), SITE_URL);
+
+    if (!["http:", "https:"].includes(url.protocol)) {
+      return fallback;
+    }
+
+    if (url.username || url.password) {
+      return fallback;
+    }
+
+    // Les URL canoniques doivent rester sur le domaine officiel.
+    if (sameOrigin && url.origin !== SITE_ORIGIN) {
+      return fallback;
+    }
+
+    return url.href;
+  } catch {
+    return fallback;
+  }
+}
+
+// =========================================================
+// NORMALISATION DU CANONICAL
+// =========================================================
+
+function getCanonicalUrl(value) {
+  const safeUrl = getSafeAbsoluteUrl(
+    value,
+    SITE_URL,
+    true
+  );
+
+  try {
+    const url = new URL(safeUrl);
+
+    // Évite les doublons liés aux paramètres de suivi.
+    url.search = "";
+    url.hash = "";
+
+    // Normalisation du slash final, sauf pour la racine.
+    if (url.pathname !== "/") {
+      url.pathname = url.pathname.replace(/\/+$/, "");
+    }
+
+    return url.href;
+  } catch {
+    return SITE_URL;
+  }
+}
+
+// =========================================================
+// NORMALISATION DU TEXTE
+// =========================================================
+
+function normalizeText(value, fallback) {
+  if (typeof value !== "string") {
+    return fallback;
+  }
+
+  const normalized = value
+    .replace(/\s+/g, " ")
+    .trim();
+
+  return normalized || fallback;
+}
+
+// =========================================================
+// COMPOSANT SEO
+// =========================================================
 
 export default function SeoMeta({
   title,
@@ -13,94 +110,94 @@ export default function SeoMeta({
   type = "website",
   noIndex = false,
 }) {
-  // =========================================================
-  // NORMALISATION
-  // =========================================================
+  // =======================================================
+  // TITLE
+  // =======================================================
 
-  const finalTitle =
-    typeof title === "string" && title.trim()
-      ? title.trim()
-      : `${SITE_NAME} | Boutique en ligne au Cameroun`;
+  const finalTitle = normalizeText(
+    title,
+    DEFAULT_TITLE
+  );
 
-  const finalDescription =
-    typeof description === "string" && description.trim()
-      ? description.trim()
-      : "KONAN SHOPPING est une boutique en ligne au Cameroun proposant une large sélection de produits, avec livraison rapide et paiement à la livraison.";
+  // =======================================================
+  // DESCRIPTION
+  // =======================================================
 
-  const finalImage =
-    typeof image === "string" && image.trim()
-      ? image.trim()
-      : DEFAULT_IMAGE;
+  const finalDescription = normalizeText(
+    description,
+    DEFAULT_DESCRIPTION
+  );
 
-  let finalUrl =
-    typeof url === "string" && url.trim()
-      ? url.trim()
-      : SITE_URL;
+  // =======================================================
+  // URL CANONIQUE
+  // =======================================================
 
-  // =========================================================
-  // URL ABSOLUE
-  // =========================================================
+  const finalUrl = getCanonicalUrl(url);
 
-  if (finalUrl.startsWith("/")) {
-    finalUrl = `${SITE_URL}${finalUrl}`;
-  }
+  // =======================================================
+  // IMAGE SEO
+  // =======================================================
 
-  // =========================================================
-  // IMAGE ABSOLUE
-  // =========================================================
+  const finalImageUrl = getSafeAbsoluteUrl(
+    image,
+    DEFAULT_IMAGE,
+    false
+  );
 
-  let finalImageUrl = finalImage;
+  // =======================================================
+  // KEYWORDS
+  // =======================================================
 
-  if (finalImageUrl.startsWith("/")) {
-    finalImageUrl = `${SITE_URL}${finalImageUrl}`;
-  }
+  const finalKeywords =
+    typeof keywords === "string"
+      ? keywords
+          .split(",")
+          .map((keyword) => keyword.trim())
+          .filter(Boolean)
+          .join(", ")
+      : "";
 
-  // =========================================================
+  // =======================================================
   // ROBOTS
-  // =========================================================
+  // =======================================================
 
-  const robotsContent = noIndex
+  const finalNoIndex = noIndex === true;
+
+  const robotsContent = finalNoIndex
     ? "noindex, nofollow"
     : "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1";
 
-  // =========================================================
-  // TYPE OPEN GRAPH
-  // =========================================================
+  // =======================================================
+  // OPEN GRAPH TYPE
+  // =======================================================
 
   const ogType =
-    type === "product" ? "product" : "website";
+    type === "product"
+      ? "product"
+      : "website";
 
-  // =========================================================
+  // =======================================================
   // RENDU SEO
-  // =========================================================
+  // =======================================================
 
   return (
     <Helmet>
+      {/* HTML / LANGUE */}
 
-      {/* =====================================================
-          HTML / LANGUE
-      ====================================================== */}
+      <html lang="fr-CM" />
 
-      <html lang="fr" />
-
-      {/* =====================================================
-          TITLE
-      ====================================================== */}
+      {/* TITLE */}
 
       <title>{finalTitle}</title>
 
-      {/* =====================================================
-          META DESCRIPTION
-      ====================================================== */}
+      {/* DESCRIPTION */}
 
       <meta
         name="description"
         content={finalDescription}
       />
 
-      {/* =====================================================
-          ROBOTS
-      ====================================================== */}
+      {/* ROBOTS */}
 
       <meta
         name="robots"
@@ -112,30 +209,23 @@ export default function SeoMeta({
         content={robotsContent}
       />
 
-      {/* =====================================================
-          KEYWORDS
-          Conservé pour compatibilité avec ton système.
-      ====================================================== */}
+      {/* KEYWORDS */}
 
-      {keywords.trim() && (
+      {finalKeywords && (
         <meta
           name="keywords"
-          content={keywords.trim()}
+          content={finalKeywords}
         />
       )}
 
-      {/* =====================================================
-          CANONICAL
-      ====================================================== */}
+      {/* CANONICAL */}
 
       <link
         rel="canonical"
         href={finalUrl}
       />
 
-      {/* =====================================================
-          OPEN GRAPH
-      ====================================================== */}
+      {/* OPEN GRAPH */}
 
       <meta
         property="og:locale"
@@ -177,9 +267,7 @@ export default function SeoMeta({
         content={finalTitle}
       />
 
-      {/* =====================================================
-          TWITTER / X
-      ====================================================== */}
+      {/* TWITTER / X */}
 
       <meta
         name="twitter:card"
@@ -206,24 +294,19 @@ export default function SeoMeta({
         content={finalTitle}
       />
 
-      {/* =====================================================
-          MOBILE / BRANDING
-      ====================================================== */}
+      {/* MOBILE / BRANDING */}
 
       <meta
         name="theme-color"
         content="#2563EB"
       />
 
-      {/* =====================================================
-          REFERRER
-      ====================================================== */}
+      {/* REFERRER */}
 
       <meta
         name="referrer"
         content="strict-origin-when-cross-origin"
       />
-
     </Helmet>
   );
 }
