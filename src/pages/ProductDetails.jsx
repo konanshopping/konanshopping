@@ -213,6 +213,35 @@ const normalizeProductId = (value) => {
   return id.length <= MAX_PRODUCT_ID_LENGTH && isValidObjectId(id) ? id : "";
 };
 
+// Normalisation défensive des données produit reçues de l'API.
+// Elle ne crée ni ne supprime aucun avis : elle évite seulement les erreurs
+// d'affichage si le serveur renvoie un champ reviews qui n'est pas un tableau.
+const normalizeProductReviews = (value) => Array.isArray(value) ? value : [];
+
+const normalizeProductPayload = (value) => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  return { ...value, reviews: normalizeProductReviews(value.reviews) };
+};
+
+// Événements GA4 : aucune donnée personnelle n'est envoyée à Google.
+const trackProductGA4 = (eventName, product, quantity = 1) => {
+  if (typeof window === "undefined" || typeof window.gtag !== "function" || !product) return;
+  const price = Number(product.price);
+  const safePrice = Number.isFinite(price) && price >= 0 ? price : 0;
+  const safeQuantity = Math.max(1, Math.min(99, Number(quantity) || 1));
+  window.gtag("event", eventName, {
+    currency: "XAF",
+    value: Number((safePrice * safeQuantity).toFixed(2)),
+    items: [{
+      item_id: String(product._id || ""),
+      item_name: String(product.name || product.title || "Produit").slice(0, 150),
+      item_category: String(product.category || "").slice(0, 100),
+      price: safePrice,
+      quantity: safeQuantity,
+    }],
+  });
+};
+
 function ProductDetails() {
 
 const navigate = useNavigate();
@@ -220,6 +249,7 @@ const navigate = useNavigate();
 // Notifications professionnelles locales : aucune modification des API métier.
 const [notification, setNotification] = useState(null);
 const notificationTimer = useRef(null);
+const lastGA4ViewedProductId = useRef("");
 
 // Détection pays + taux de change : utilisés exclusivement pour le rendu visuel.
 const [visitorCurrency, setVisitorCurrency] = useState("XAF");
@@ -412,7 +442,7 @@ setSimilarProducts] =
 // Chargement indépendant des recommandations similaires.
 const [similarProductsLoading, setSimilarProductsLoading] = useState(true);
 
- const reviews = product?.reviews || [];
+ const reviews = normalizeProductReviews(product?.reviews);
 
 const totalReviews = reviews.length;
 
@@ -606,7 +636,9 @@ const getProduct = async () => {
       throw new Error("Réponse produit invalide.");
     }
 
-    setProduct(res.data);
+    const normalizedProduct = normalizeProductPayload(res?.data);
+    if (!normalizedProduct) throw new Error("Réponse produit invalide.");
+    setProduct(normalizedProduct);
 
     try {
       const response = await api.get("/api/products");
@@ -616,9 +648,10 @@ const getProduct = async () => {
         ? response.data.products
         : [];
 
-      const similar = productList.filter(
-        (item) => item.category === res.data.category && item._id !== res.data._id
-      );
+      const similar = productList
+        .filter((item) => item && typeof item === "object" && item.category === normalizedProduct.category && String(item._id) !== String(normalizedProduct._id))
+        .map((item) => normalizeProductPayload(item))
+        .filter(Boolean);
       const shuffledSimilar = [...similar].sort(() => Math.random() - 0.5);
       setSimilarProducts(shuffledSimilar);
     } catch (similarError) {
@@ -651,6 +684,18 @@ useEffect(() => {
 
   getProduct();
 
+}, [id]);
+
+// GA4 : une seule vue produit par identifiant pendant le montage de cette fiche.
+useEffect(() => {
+  const productId = String(product?._id || "");
+  if (!productId || lastGA4ViewedProductId.current === productId) return;
+  lastGA4ViewedProductId.current = productId;
+  trackProductGA4("view_item", product, 1);
+}, [product]);
+
+useEffect(() => {
+  lastGA4ViewedProductId.current = "";
 }, [id]);
 
 useEffect(() => {
@@ -791,6 +836,7 @@ const addToCart = () => {
   }
 
   saveAndSyncProductCart(cart);
+  trackProductGA4("add_to_cart", product, 1);
 
   notify("Produit ajouté au panier avec succès.", "success");
 
@@ -940,7 +986,7 @@ async () => {
 
     // Mise à jour locale immédiate : aucune navigation ni rechargement de page.
     if (reviewResponse?.data && typeof reviewResponse.data === "object") {
-      setProduct(reviewResponse.data);
+      setProduct(normalizeProductPayload(reviewResponse.data) || product);
     }
 
     notify("Votre avis a été publié avec succès.", "success");
@@ -2255,6 +2301,7 @@ quantity: 1,
 // SAVE CART + SYNCHRONIZE WITH THE OTHER PAGES
 
 saveAndSyncProductCart(cart);
+trackProductGA4("add_to_cart", product, 1);
 
 // REDIRECT
 
@@ -4077,6 +4124,7 @@ quantity: 1,
 }
 
 saveAndSyncProductCart(cart);
+trackProductGA4("add_to_cart", item, 1);
 
 notify("Produit ajouté au panier avec succès.", "success");
 

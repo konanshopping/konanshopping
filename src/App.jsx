@@ -2,6 +2,7 @@ import {
   useEffect,
   useState,
   useMemo,
+  useRef,
   createContext,
   useContext
 } from "react";
@@ -6455,6 +6456,36 @@ boxShadow:
 
 }
 
+
+// Suivi GA4 des navigations React Router (sans doublon du page_view initial).
+function Ga4RouteTracker() {
+  const location = useLocation();
+  const firstRender = useRef(true);
+
+  useEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false;
+      return; // Le tag gtag de index.html envoie déjà le page_view initial.
+    }
+
+    const path = `${location.pathname}${location.search}`;
+    const isPrivateRoute =
+      location.pathname.startsWith("/admin") ||
+      location.pathname.startsWith("/driver") ||
+      location.pathname.startsWith("/orders");
+
+    if (isPrivateRoute || typeof window.gtag !== "function") return;
+
+    window.gtag("event", "page_view", {
+      page_title: document.title,
+      page_location: window.location.origin + path,
+      page_path: path,
+    });
+  }, [location.pathname, location.search]);
+
+  return null;
+}
+
 function App() {
 
   const [chatPosition, setChatPosition] =
@@ -6660,6 +6691,8 @@ function App() {
 
 
     <BrowserRouter>
+
+      <Ga4RouteTracker />
 
       <AuthSessionProvider>
 

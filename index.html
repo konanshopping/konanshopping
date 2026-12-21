@@ -4,6 +4,40 @@
   <head>
     <meta charset="UTF-8" />
 
+    <!-- GOOGLE TAG MANAGER : KONAN SHOPPING -->
+    <script>
+      (function(w,d,s,l,i){
+        w[l]=w[l]||[];
+        w[l].push({
+          'gtm.start': new Date().getTime(),
+          event:'gtm.js'
+        });
+        var f=d.getElementsByTagName(s)[0],
+            j=d.createElement(s),
+            dl=l!='dataLayer'?'&l='+l:'';
+        j.async=true;
+        j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;
+        f.parentNode.insertBefore(j,f);
+      })(window,document,'script','dataLayer','GTM-WCJ9PTN2');
+    </script>
+    <!-- END GOOGLE TAG MANAGER -->
+
+    <!-- GOOGLE ANALYTICS 4 : KONAN SHOPPING -->
+    <script
+      async
+      src="https://www.googletagmanager.com/gtag/js?id=G-F0B9CPLNCB"
+    ></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+
+      function gtag() {
+        window.dataLayer.push(arguments);
+      }
+
+      gtag("js", new Date());
+      gtag("config", "G-F0B9CPLNCB");
+    </script>
+
     <!-- AFFICHAGE RESPONSIVE : MOBILE, iOS ET DESKTOP -->
     <meta
       name="viewport"
@@ -209,6 +243,17 @@
   </head>
 
   <body>
+    <!-- GOOGLE TAG MANAGER (NOSCRIPT) -->
+    <noscript>
+      <iframe
+        src="https://www.googletagmanager.com/ns.html?id=GTM-WCJ9PTN2"
+        height="0"
+        width="0"
+        style="display:none;visibility:hidden">
+      </iframe>
+    </noscript>
+    <!-- END GOOGLE TAG MANAGER (NOSCRIPT) -->
+
     <!-- APPLICATION REACT : POINT D'ENTRÉE EXISTANT CONSERVÉ -->
     <div id="root"></div>
 
